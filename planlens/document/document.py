@@ -1116,7 +1116,8 @@ class Document:
                    kinds: Optional[Sequence[str]] = None,
                    units: Optional[Sequence[str]] = None,
                    include_markups: bool = True,
-                   max_mentions: int = 500
+                   max_mentions: int = 500,
+                   decimal: str = "."
                    ) -> List["QuantityMention"]:
         """Every value-with-unit the document STATES, located on its page.
 
@@ -1131,10 +1132,19 @@ class Document:
         ``elevation``, ...) and by ``units`` as this module spells them
         (``ft``, ``psf``, ``kN``), both case-insensitive. Mentions come back in
         page then reading order, capped at ``max_mentions``.
+
+        ``decimal`` is the document's decimal mark: ``"."`` (the default) or
+        ``","`` for a document that writes ``24,50 m²`` and ``1.250,75 m²``
+        (:func:`planlens.document.quantities.scan_text`). With the default, a
+        value beside a comma that cannot be a thousands separator carries a
+        ``note`` saying so.
         """
         from planlens.document.quantities import (
-            filter_mentions, scan_text,
+            DECIMAL_MARKS, filter_mentions, scan_text,
         )
+        if decimal not in DECIMAL_MARKS:
+            raise ValueError(f"decimal must be one of {DECIMAL_MARKS!r}, "
+                             f"not {decimal!r}")
         cap = max(0, int(max_mentions))
         out: List["QuantityMention"] = []
         for index in parse_pages(pages, self.n_pages):
@@ -1151,7 +1161,8 @@ class Document:
                 # The joins between the block's lines, so a printout's
                 # "Label (unit): value" stays on its own printed line.
                 joins = [b for _a, b, _ln in spans[:-1]]
-                for men in scan_text(text, line_breaks=joins):
+                for men in scan_text(text, line_breaks=joins,
+                                     decimal=decimal):
                     start, end = men.span
                     involved = [ln for a, b, ln in spans
                                 if a < end and b > start]
@@ -1166,7 +1177,7 @@ class Document:
                     found.append(men)
             if include_markups:
                 for mk in markups:
-                    for men in scan_text(mk.text or ""):
+                    for men in scan_text(mk.text or "", decimal=decimal):
                         men.page = index
                         men.bbox = tuple(round(v, 1) for v in mk.bbox)
                         men.source = "pdf_annotation"

@@ -129,6 +129,10 @@ class QuantityMention:
     source: str = SOURCE_PDF_TEXT
     markup_id: Optional[str] = None
     extractor: str = EXTRACTOR_REGEX
+    #: Set only when the reading may be wrong for a reason the reader can
+    #: settle: a comma between digits that is not a thousands separator
+    #: (a decimal comma read with ``decimal="."``; BACKLOG PL-48).
+    note: Optional[str] = None
     #: Character offsets inside the text group this came from (not serialized);
     #: the caller uses them to resolve which lines the span touched.
     span: Tuple[int, int] = (0, 0)
@@ -159,6 +163,8 @@ class QuantityMention:
             d["source"] = self.source
         if self.extractor != EXTRACTOR_REGEX:
             d["extractor"] = self.extractor
+        if self.note:
+            d["note"] = self.note
         return d
 
     def __str__(self) -> str:
@@ -635,8 +641,79 @@ def _mention(value: float, units: str, kind: str, text: str, start: int,
         qualifier=_qualifier(whole, start, end), span=(start, end))
 
 
-def scan_text(text: str, line_breaks: Iterable[int] = ()
-              ) -> List[QuantityMention]:
+#: The decimal marks :func:`scan_text` reads: ``"."`` (the default; a comma
+#: between digit groups is a thousands separator, ``1,250.5``) or ``","``
+#: (a dot is the thousands separator, ``1.250,5``).
+DECIMAL_MARKS = (".", ",")
+_RE_NUMERIC_RUN = re.compile(r"\d[\d.,]*\d")
+_SWAP_MARKS = str.maketrans(".,", ",.")
+
+
+def _swap_marks(text: str) -> str:
+    """Inside every run of digits, each dot traded for a comma and each comma
+    for a dot, one character for one, so ``1.250,75`` reads as ``1,250.75``.
+    The length and every offset stay as they were, so a mention's span, its
+    lines and its box still point at the printed text."""
+    return _RE_NUMERIC_RUN.sub(lambda m: m.group(0).translate(_SWAP_MARKS),
+                               text)
+
+
+def _split_note(text: str, start: int, end: int, printed: str,
+                mark: str) -> Optional[str]:
+    """The note for a mention whose span touches a comma between digits that
+    cannot be a thousands separator (not followed by exactly three digits):
+    ``24,50`` read as 50 with ``decimal="."``. ``text`` is what was scanned
+    (with ``decimal=","`` the marks were swapped, so the comma there is a dot
+    on the page), ``printed`` the text as printed. ``None`` otherwise."""
+    other = "," if mark == "." else "."
+    word = "comma" if other == "," else "dot"
+    for c in range(max(1, start - 1), min(end, len(text) - 2) + 1):
+        if text[c] != "," or not (text[c - 1].isdigit()
+                                  and text[c + 1].isdigit()):
+            continue
+        group = text[c + 1:c + 4]
+        after = text[c + 4:c + 5]
+        if len(group) == 3 and group.isdigit() and not after.isdigit():
+            continue                       # 1,250: a thousands separator
+        run = next((m.group(0) for m in _RE_NUMERIC_RUN.finditer(printed)
+                    if m.start() < c < m.end()), printed[c - 1:c + 2])
+        return (f'"{run}" holds a {word} that is not a thousands separator, '
+                "so only the digits on one side of it were read; if this "
+                f"document writes its decimal mark as a {word}, read it with "
+                f'decimal="{other}"')
+    return None
+
+
+def scan_text(text: str, line_breaks: Iterable[int] = (),
+              decimal: str = ".") -> List[QuantityMention]:
+    """Every value-with-unit in one string, left to right, non-overlapping.
+
+    ``decimal`` is the document's decimal mark (:data:`DECIMAL_MARKS`). With
+    ``","`` a dot between digits is a thousands separator and a comma the
+    decimal mark: ``A=24,50 m²`` is 24.5 m² and ``1.250,75 m²`` is
+    1250.75 m². The mark cannot be guessed from one number (``1,250`` is
+    1250 in one convention and 1.25 in the other), so the caller says it.
+    A value next to a separator that cannot be a thousands separator in the
+    mark given (``24,50`` with ``"."``, ``12.30`` with ``","``) carries a
+    ``note`` saying so (BACKLOG PL-48).
+    """
+    if decimal not in DECIMAL_MARKS:
+        raise ValueError(f"decimal must be one of {DECIMAL_MARKS!r}, "
+                         f"not {decimal!r}")
+    if not text:
+        return []
+    scanned = _swap_marks(text) if decimal == "," else text
+    out = _scan_text(scanned, line_breaks)
+    for men in out:
+        a, b = men.span
+        if decimal == ",":
+            men.text = text[a:b].strip()
+        men.note = _split_note(scanned, a, b, text, decimal)
+    return out
+
+
+def _scan_text(text: str, line_breaks: Iterable[int] = ()
+               ) -> List[QuantityMention]:
     """Every value-with-unit in one string, left to right, non-overlapping.
 
     Pure: no page, no lines, no document. The caller attaches the location,

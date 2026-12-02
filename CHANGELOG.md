@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **A decimal comma is read whole (app BACKLOG PL-48; no tool specification moves).**
+  `Document.quantities(decimal=",")` and `scan_text(..., decimal=",")` read a
+  document that writes its decimal mark as a comma: `A=24,50 m²` is 24.5 m²,
+  `h=2,80 m` is 2.8 m and `1.250,75 m²` is 1250.75 m². Until now the digits
+  before the comma were dropped (24,50 came back as 50). The default stays
+  `"."`, because `1,250` is 1250 in one convention and 1.25 in the other.
+  Under either mark, a value beside a separator that cannot be a thousands
+  separator in that mark (`24,50` read with `"."`) now carries a `note`
+  naming the other mark, in `QuantityMention.note` and in `to_dict()`.
+  Reported by a user.
+
 ## 0.18.0 — 2026-11-19
 
 - **Small repairs from the audit of 2026-11-18 (app BACKLOG PL-46, PL-47 and INF-88; no tool specification moves).** Exact search folds the punctuation a word processor sets (curly quotes and apostrophes, the prime, the minus sign, the en dash) to the plain characters on both sides, so a search typed with a straight apostrophe finds a page that prints a curly one; a hit still quotes the page. The host layer no longer adds a viewer twin (`pdf_printed_pages`) to `printed_pages`: those are the numbers printed on the pages, not page indexes. A scale written `1-1/2" = 1'-0"` (a whole number and a fraction joined by a hyphen) is read. `measure` with `kind="line"` on a plan that has a scale no longer says the page has none (`scale_known` is true, with the note that sends the caller to `kind="distance"`, as `kind="point"` already did). A note placed within an icon's width of a sheet's right or bottom edge has its icon moved back onto the sheet. Where a row of the sheet index has a scale, the `sheet_index` result's note says that `scale` is the title block's, never a view's, and what `scale_from` is; with the scale keys a long index reaches a caller's size cap sooner and takes more calls.
