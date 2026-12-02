@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.18.1 — 2026-12-01
 
 - **A decimal comma is read whole (app BACKLOG PL-48; no tool specification moves).**
   `Document.quantities(decimal=",")` and `scan_text(..., decimal=",")` read a

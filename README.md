@@ -663,6 +663,12 @@ Apache-2.0/MIT/BSD).
   says the page has none; a note at a sheet's edge keeps its icon on
   the sheet; `printed_pages` gets no viewer twin. Nothing that 0.17.0
   published was removed or renamed.
+- **0.18.1** — a decimal comma is read whole when the caller says so:
+  `Document.quantities(decimal=",")` reads `A=24,50 m²` as 24.5 m² and
+  `1.250,75 m²` as 1250.75 m² (before, the digits ahead of the comma
+  were dropped). The default stays `"."`; a value beside a separator
+  that cannot be a thousands separator now carries a `note` naming the
+  other mark. No tool specification moves.
 
 ### Hosts where OpenCV cannot load
 
