@@ -349,6 +349,14 @@ def test_the_check_image_shows_the_marked_page(tmp_path):
      "give one"),
     ({"kind": "cloud", "page": 0, "points": [[1, 1], [2, 2], [3, 1]],
       "label": "no"}, "comment"),
+    ({"kind": "dimension", "page": 0, "points": [[1, 1], [2, 2]],
+      "scale": "big"}, "scale"),
+    ({"kind": "line", "page": 0, "points": [[1, 1], [2, 2]],
+      "scale": "1:100"}, "measurement"),
+    ({"kind": "area", "page": 0, "bbox": [0, 0, 9, 9], "offset": 3},
+     "dimension's"),
+    ({"kind": "dimension", "page": 0, "bbox": [0, 0, 9, 9]},
+     "points, not a bbox"),
 ])
 def test_a_malformed_plan_markup_is_refused_before_anything_is_written(
         tmp_path, mark, words):
@@ -389,3 +397,131 @@ def test_the_toolkit_passes_frames_and_returns_the_fit(tmp_path):
     assert out["frames"][0]["status"] == "fitted"
     assert os.path.isfile(out["check_images"][0]["path"])
     assert "LOOK" in out["check_images_note"]
+
+
+# -- measurements: dimension, polylength, area -------------------------------
+
+SQ = chr(178)
+
+
+def _measures(out):
+    with pymupdf.open(str(out)) as doc:
+        read, _ = extract_annotations(doc[0], 0)
+    return [m for m in read if m.measure is not None]
+
+
+def _calibrated(tmp_path, ratio="1:500", magnification=500.0):
+    """The sheet with a calibration in the PDF: a /VP viewport over the
+    whole page, as a viewer that calibrates a sheet writes it."""
+    src, cal = tmp_path / "plan.pdf", tmp_path / "calibrated.pdf"
+    _sheet(src)
+    per_pt = magnification * 0.0254 / 72.0
+    with pymupdf.open(str(src)) as doc:
+        doc.xref_set_key(doc[0].xref, "VP", (
+            "[<</Type/Viewport/BBox[0 0 792 612]/Measure<</Type/Measure"
+            f"/Subtype/RL/R({ratio})/X[<</U(m)/C {per_pt:.10g}>>]"
+            "/D[<</U(m)/C 1>>]/A[<</U(sq m)/C 1>>]>>>>]"))
+        doc.save(str(cal))
+    return cal
+
+
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_a_dimension_placed_by_frame_states_the_survey_distance(tmp_path,
+                                                                rotation):
+    src, out = tmp_path / "plan.pdf", tmp_path / "out.pdf"
+    shown = _sheet(src, rotation=rotation)
+    report = write_markups(str(src), str(out), [
+        {"kind": "dimension", "page": 0, "frame": "site",
+         "points": [[E0 + 20, N0 + 20], [E0 + 100, N0 + 80]],
+         "comment": "made up", "offset": 10}],
+        frames=[_frame(shown, CONTROL4)], check_images=False)
+    (row,) = report.written
+    assert row.measure["value"] == pytest.approx(100.0, abs=1e-6)
+    assert row.measure["text"] == "100.00 m"
+    assert row.measure["scale_from"] == "frame:site"
+    assert row.measure["scale"] == "1:1000"
+    assert row.comment == "100.00 m; made up"
+    (read,) = _measures(out)
+    assert read.subject == "Length Measurement"
+    assert read.measure.stated.value == pytest.approx(100.0)
+    assert read.measure.derived.value == pytest.approx(100.0, rel=1e-4)
+    with pymupdf.open(str(out)) as doc:
+        assert doc.xref_get_key(row.xref, "IT") == ("name", "/LineDimension")
+        assert doc.xref_get_key(row.xref, "Cap") == ("bool", "true")
+        assert doc.xref_get_key(row.xref, "LL") == ("int", "10")
+
+
+def test_page_points_are_measured_through_the_page_frame(tmp_path):
+    src, out = tmp_path / "plan.pdf", tmp_path / "out.pdf"
+    shown = _sheet(src, sx=S, sy=1.3 * S)
+    a, b = shown(30, 40), shown(30, 100)
+    report = write_markups(str(src), str(out), [
+        {"kind": "dimension", "page": 0, "points": [list(a), list(b)]}],
+        frames=[_frame(shown, CONTROL4, transform="affine")],
+        check_images=False)
+    # the sheet is stretched north-south: the fit, not the page length,
+    # says these two places are 60 m apart
+    assert report.written[0].measure["value"] == pytest.approx(60.0,
+                                                               rel=1e-4)
+
+
+def test_a_scale_as_printed_measures_a_path_and_an_area(tmp_path):
+    src, out = tmp_path / "plan.pdf", tmp_path / "out.pdf"
+    _sheet(src)
+    report = write_markups(str(src), str(out), [
+        {"kind": "polylength", "page": 0,
+         "points": [[100, 100], [172, 100], [172, 172]],
+         "scale": "1 in = 20 ft"},
+        {"kind": "area", "page": 0, "bbox": [450, 300, 522, 372],
+         "scale": "1:1000"},
+        {"kind": "area", "page": 0, "bbox": [450, 400, 522, 472],
+         "scale": "1:1000", "units": "ft", "fill": False}],
+        check_images=False)
+    path, area, area_ft = (r.measure for r in report.written)
+    assert path["text"] == "40.00 ft"            # two inches at 1 in = 20 ft
+    assert area["value"] == pytest.approx(645.16)    # a 25.4 m square
+    assert area["unit"] == "m" + SQ
+    assert area_ft["unit"] == "ft" + SQ
+    assert area_ft["value"] == pytest.approx(645.16 / 0.3048 ** 2)
+    assert all(r.label == r.measure["text"] for r in report.written)
+    read = _measures(out)
+    assert [m.subject for m in read] == ["Polylength Measurement",
+                                         "Area Measurement",
+                                         "Area Measurement"]
+    assert read[0].measure.derived.value == pytest.approx(40.0, rel=1e-4)
+    assert read[1].measure.derived_area.value == pytest.approx(645.16,
+                                                               rel=1e-4)
+
+
+def test_a_sheet_calibrated_in_the_pdf_is_measured_by_its_own_scale(
+        tmp_path):
+    src = _calibrated(tmp_path)
+    report = write_markups(str(src), str(tmp_path / "out.pdf"), [
+        {"kind": "dimension", "page": 0, "points": [[100, 300], [172, 300]]}],
+        check_images=False)
+    m = report.written[0].measure
+    assert m["value"] == pytest.approx(12.7)          # an inch at 1:500
+    assert m["scale_from"] == "viewport" and m["scale"] == "1:500"
+    assert "notes" not in m
+
+
+def test_two_scales_that_disagree_are_said(tmp_path):
+    src = _calibrated(tmp_path)
+    report = write_markups(str(src), str(tmp_path / "out.pdf"), [
+        {"kind": "dimension", "page": 0, "points": [[100, 300], [172, 300]],
+         "scale": "1:1000"}], check_images=False)
+    m = report.written[0].measure
+    assert m["value"] == pytest.approx(25.4)
+    assert m["scale_from"] == "scale 1:1000"
+    assert "viewport gives 1:500" in m["notes"][0]
+    assert "differ" in m["notes"][0]
+
+
+def test_a_measurement_with_no_scale_is_skipped_and_said(tmp_path):
+    src = tmp_path / "plan.pdf"
+    _sheet(src)
+    report = write_markups(str(src), str(tmp_path / "out.pdf"), [
+        {"kind": "dimension", "page": 0, "points": [[100, 300], [172, 300]]}],
+        check_images=False)
+    assert report.n_written == 0
+    assert "no scale" in report.skipped[0]["reason"]

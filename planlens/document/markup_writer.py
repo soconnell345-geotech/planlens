@@ -545,6 +545,9 @@ class WrittenMarkup:
     #: The annotation's ``/NM`` as the stable id a re-read reports
     #: (:attr:`Markup.uid`), so a reply can name it in a later call.
     uid: Optional[str] = None
+    #: A measurement's value, unit, text and the scale it was measured by
+    #: (the measurement kinds of :mod:`planlens.document.plan_marks`).
+    measure: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {
@@ -570,6 +573,8 @@ class WrittenMarkup:
             out["score"] = round(float(self.score), 1)
         if self.uid:
             out["uid"] = self.uid
+        if self.measure:
+            out["measure"] = dict(self.measure)
         return out
 
 

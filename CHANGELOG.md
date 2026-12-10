@@ -40,8 +40,24 @@
   wrapper must pass `frames` on before an agent can use frames (the app's
   recorded spec lacks it; `review/tests/test_host_specs.py` lists it in
   `AHEAD_OF_APP`); the new kinds and fields reach the agent through the
-  toolkit's markup schema with no core change. Not built: `dimension` /
-  measure and `stamp`.
+  toolkit's markup schema with no core change. **Measurements** (asked for
+  by the owner the same day): `dimension` (a length between two points, the
+  value as the line's caption, `offset` standing it off), `polylength` (a
+  path) and `area` (3+ points or a bbox, filled by default) are written as
+  the PDF's own measurement markups (`/IT /LineDimension`,
+  `/PolyLineDimension`, `/PolygonDimension`, a rectilinear `/Measure`, the
+  value in `/Contents`, subjects "Length / Polylength / Area Measurement"),
+  so a viewer lists them with their values and planlens' own reader reads
+  them back with stated and derived agreeing. The scale is, in order: the
+  mark's `scale` as the sheet prints it (`1:500`, `1 in = 20 ft`), the
+  frame it was placed by or the page's one fitted frame (page points are
+  carried back through the fit, so an affine sheet measures true), or the
+  sheet's own calibration in the PDF (a `/VP` viewport, where a viewer that
+  calibrates a sheet writes it; no calibrated sheet from a viewer has been
+  read yet). With none, the mark is skipped and said. Each row's `measure`
+  gives the value, unit, text and the scale it used, and a note wherever
+  two available scales differ by more than 2 %. `units` states the value
+  in m, cm, mm, ft, in or yd. Not built: `stamp`.
 
 ## 0.18.1 — 2026-12-01
 

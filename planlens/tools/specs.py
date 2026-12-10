@@ -255,7 +255,14 @@ TOOL_SPECS = [
             "points}). Check the reported scale against the sheet's own. A "
             "place off the sheet is skipped and said. Labels are placed "
             "clear of each other, with a leader where they had to move; "
-            "legend entries 'auto' lists each symbol's legend text. The "
+            "legend entries 'auto' lists each symbol's legend text. "
+            "MEASUREMENTS: dimension, polylength and area write the PDF's "
+            "own measurement markups, which a viewer lists with their "
+            "values. Their scale is scale as printed on the sheet, or else "
+            "the frame they are placed by (or the page's one fitted frame), "
+            "or else the sheet's own calibration in the PDF; with none the "
+            "mark is skipped. Each row's measure gives the value and the "
+            "scale it used, and notes two scales that disagree. The "
             "result gives check_images: LOOK at them before you report."),
         "parameters": {
             "type": "object",
@@ -277,7 +284,8 @@ TOOL_SPECS = [
                                          "callout", "reply", "symbol",
                                          "label", "line", "arrow",
                                          "polyline", "polygon", "cloud",
-                                         "legend"],
+                                         "legend", "dimension",
+                                         "polylength", "area"],
                                 "description": "note = a sticky note at a "
                                                "spot; highlight = over the "
                                                "words quoted; box = a red "
@@ -297,7 +305,13 @@ TOOL_SPECS = [
                                                "polyline = 2+ points; "
                                                "polygon / cloud = 3+ points "
                                                "or a bbox; legend = a box of "
-                                               "glyph + text rows."},
+                                               "glyph + text rows. "
+                                               "Measurements: dimension = a "
+                                               "measured length between two "
+                                               "points; polylength = a "
+                                               "measured path, 2+ points; "
+                                               "area = a measured area, 3+ "
+                                               "points or a bbox."},
                             "page": {"type": "integer", "minimum": 0,
                                      "description": "0-based, as everywhere "
                                                     "else."},
@@ -434,6 +448,27 @@ TOOL_SPECS = [
                                                         "a corner; a bbox "
                                                         "puts it there "
                                                         "instead."},
+                            "scale": {"type": "string",
+                                      "description": "Measurements: the "
+                                                     "scale as the sheet "
+                                                     "prints it ('1:500', "
+                                                     "'1 in = 20 ft'). Left "
+                                                     "out: the mark's frame, "
+                                                     "then the sheet's own "
+                                                     "calibration."},
+                            "units": {"type": "string",
+                                      "enum": ["m", "cm", "mm", "ft", "in",
+                                               "yd"],
+                                      "description": "Measurements: the unit "
+                                                     "the value is stated "
+                                                     "in."},
+                            "offset": {"type": "number",
+                                       "description": "Dimension only: how "
+                                                      "far (points) the "
+                                                      "dimension line stands "
+                                                      "off its two points; "
+                                                      "negative for the "
+                                                      "other side."},
                             "target": {"type": "string",
                                        "description": "What the mark is ON, "
                                                       "in a few words or as "

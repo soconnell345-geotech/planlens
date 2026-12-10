@@ -112,7 +112,8 @@ located, attributed data:
   NEW copy of the PDF as ordinary annotations, anchored to text that is
   searched for rather than to coordinates guessed at, with anything it could
   not anchor reported instead of placed. It also draws plan markups (symbols
-  with their labels, a legend, lines, arrows, clouds), placed from survey
+  with their labels, a legend, lines, arrows, clouds, and measured
+  dimensions, paths and areas), placed from survey
   coordinates through a frame fitted to control points the agent found on
   the sheet, with each control point's residual reported. The same tools serve over the Model
   Context Protocol (`planlens[mcp]`), generated from the same specs — see

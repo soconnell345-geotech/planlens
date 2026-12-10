@@ -39,13 +39,27 @@ from planlens.document.model import BBox, Point
 
 #: The kinds this module writes.
 DRAW_KINDS = ("line", "arrow", "polyline", "polygon", "cloud", "symbol",
-              "label", "legend")
+              "label", "legend", "dimension", "polylength", "area")
+
+#: The measurement kinds: the PDF's own measurement markups (``/IT
+#: /LineDimension``, ``/PolyLineDimension``, ``/PolygonDimension`` with a
+#: ``/Measure``), each stating its value through a scale it names.
+MEASURE_KINDS = ("dimension", "polylength", "area")
+#: Length units a measurement can be stated in.
+MEASURE_UNITS = ("m", "cm", "mm", "ft", "in", "yd")
+#: How far a dimension line may stand off its two points.
+OFFSET_MAX_PT = 300.0
+#: Two scales for one mark that differ by more than this are said.
+SCALE_DISAGREEMENT = 0.02
 
 #: Other names a caller reaches for, and the kind each is written as.
 DRAW_KIND_ALIASES = {
     "revision_cloud": "cloud", "revision cloud": "cloud",
     "poly_line": "polyline", "leader": "arrow", "marker": "symbol",
-    "legend_box": "legend",
+    "legend_box": "legend", "measure": "dimension",
+    "measurement": "dimension", "distance": "dimension",
+    "length": "dimension", "poly_length": "polylength",
+    "path_length": "polylength", "area_measure": "area",
 }
 
 #: ``/Subj`` per kind: what a viewer's markups list shows, and what
@@ -54,6 +68,9 @@ KIND_SUBJECT = {
     "line": "Line", "arrow": "Arrow", "polyline": "Polyline",
     "polygon": "Polygon", "cloud": "Cloud", "symbol": "Symbol",
     "label": "Label", "legend": "Legend",
+    # a viewer's own names for its measurements
+    "dimension": "Length Measurement",
+    "polylength": "Polylength Measurement", "area": "Area Measurement",
 }
 
 #: The glyphs a symbol draws.
@@ -126,7 +143,7 @@ FIELDS = ("kind", "page", "comment", "author", "color", "colour", "width",
           "leader", "frame", "x", "y", "e", "n", "easting", "northing",
           "lon", "lat", "points", "polygon", "point", "bbox", "box", "view",
           "image_box", "image_points", "entries", "position", "target",
-          "anchor")
+          "anchor", "scale", "units", "offset")
 ANCHOR_KEYS = ("frame", "x", "y", "e", "n", "easting", "northing", "lon",
                "lat", "points", "polygon", "point", "bbox", "box", "view",
                "image_box", "image_points")
@@ -572,6 +589,9 @@ class PlanMark:
     entries: Any = None
     position: Any = None
     target: Optional[str] = None
+    scale: Optional[str] = None
+    units: Optional[str] = None
+    offset: float = 0.0
     adjustments: List[str] = field(default_factory=list)
 
     @classmethod
@@ -627,7 +647,7 @@ class PlanMark:
             m.width = _num(raw.get("width", raw.get("line_width")), "width")
             if not 0.1 <= m.width <= 12:
                 raise ValueError("width is a line width in points, 0.1-12")
-        m.fill = bool(raw.get("fill", False))
+        m.fill = bool(raw.get("fill", kind == "area"))
         m.target = str(raw["target"]).strip() if raw.get("target") else None
         label = raw.get("label")
         if kind == "label":
@@ -663,6 +683,7 @@ class PlanMark:
                                      f"{lo:g}-{hi:g}")
         elif raw.get("glyph") is not None and kind != "legend":
             raise ValueError(f"glyph is a symbol's field, not a {kind}'s")
+        _read_measure_fields(m, raw)
         if kind == "legend":
             m.entries = raw.get("entries", "auto")
             pos = raw.get("position", raw.get("bbox", raw.get("box")))
@@ -749,14 +770,17 @@ def _read_anchor(m: PlanMark, raw: Dict[str, Any]) -> None:
         raise ValueError(f"a {m.kind} runs through several places: points, "
                          f"frame + points or view + image_points"
                          + (" (or a bbox for a rectangle)"
-                            if m.kind in ("cloud", "polygon") else ""))
-    if m.bbox is not None and m.kind in ("line", "arrow", "polyline"):
+                            if m.kind in ("cloud", "polygon", "area")
+                            else ""))
+    if m.bbox is not None and m.kind in ("line", "arrow", "polyline",
+                                         "dimension", "polylength"):
         raise ValueError(f"a {m.kind} runs through points, not a bbox")
 
 
 def _min_points(kind: str) -> int:
     return {"line": 2, "arrow": 2, "polyline": 2, "polygon": 3,
-            "cloud": 3}.get(kind, 1)
+            "cloud": 3, "dimension": 2, "polylength": 2,
+            "area": 3}.get(kind, 1)
 
 
 def _resolve(m: PlanMark, frames: Dict[str, Frame], page_box: BBox
@@ -804,9 +828,10 @@ def _resolve(m: PlanMark, frames: Dict[str, Frame], page_box: BBox
     else:
         pts = list(m.points or [])
     need = _min_points(m.kind)
-    if m.kind in ("line", "arrow") and len(pts) != 2:
+    if m.kind in ("line", "arrow", "dimension") and len(pts) != 2:
+        more = "a polylength" if m.kind == "dimension" else "a polyline"
         return None, how, (f"a {m.kind} runs between exactly 2 points; "
-                           f"{len(pts)} given (a polyline takes more)")
+                           f"{len(pts)} given ({more} takes more)")
     if len(pts) < need:
         return None, how, (f"a {m.kind} needs at least {need} points; "
                            f"{len(pts)} given")
@@ -1315,6 +1340,235 @@ def _write_legend(page, ctx: _PageContext, m: PlanMark,
     return frame, box, comment
 
 
+def _read_measure_fields(m: PlanMark, raw: Dict[str, Any]) -> None:
+    """A measurement's scale, units and offset, checked; refused on any
+    other kind."""
+    from planlens.document.scale import parse_ratio, ratio_magnification
+    from planlens.ir.measure import normalize_unit
+    given = [k for k in ("scale", "units", "offset")
+             if raw.get(k) is not None]
+    if m.kind not in MEASURE_KINDS:
+        if given:
+            raise ValueError(f"{', '.join(given)}: the measurement kinds' "
+                             f"field(s) ({', '.join(MEASURE_KINDS)}), not "
+                             f"a {m.kind}'s")
+        return
+    if raw.get("scale") is not None:
+        text = " ".join(str(raw["scale"]).split())
+        if ratio_magnification(parse_ratio(text)) is None:
+            raise ValueError(f"scale {raw['scale']!r} is not a scale "
+                             f"planlens reads; write it as the sheet prints "
+                             f"it, such as '1:500' or '1 in = 20 ft'")
+        m.scale = text
+    if raw.get("units") is not None:
+        unit = normalize_unit(str(raw["units"]).strip().lower())
+        if unit not in MEASURE_UNITS:
+            raise ValueError(f"units {raw['units']!r}; a measurement is "
+                             f"stated in {list(MEASURE_UNITS)}")
+        m.units = unit
+    if raw.get("offset") is not None:
+        if m.kind != "dimension":
+            raise ValueError(f"offset is a dimension's field, not a "
+                             f"{m.kind}'s")
+        m.offset = _num(raw["offset"], "offset")
+        if abs(m.offset) > OFFSET_MAX_PT:
+            raise ValueError(f"offset is in points, at most "
+                             f"{OFFSET_MAX_PT:g} either side")
+
+
+def _path_len(pts: Sequence[Point]) -> float:
+    return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+
+
+def _ring_area(pts: Sequence[Point]) -> float:
+    ring = list(pts)
+    twice = 0.0
+    for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
+        twice += ax * by - bx * ay
+    return abs(twice) / 2.0
+
+
+def _centroid(pts: Sequence[Point]) -> Point:
+    return (sum(p[0] for p in pts) / len(pts),
+            sum(p[1] for p in pts) / len(pts))
+
+
+def _path_middle(pts: Sequence[Point]) -> Point:
+    half = _path_len(pts) / 2.0
+    for a, b in zip(pts, pts[1:]):
+        d = math.dist(a, b)
+        if d >= half and d > 0:
+            t = half / d
+            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        half -= d
+    return pts[-1]
+
+
+def _frame_world(fr: Frame, m: PlanMark, pts: Sequence[Point]
+                 ) -> List[Point]:
+    """The mark's points as east and north in the frame's length unit: the
+    survey coordinates it was placed by, or its page points carried back
+    through the fit."""
+    if m.frame == fr.id and (m.world is not None or m.world_points):
+        world = [m.world] if m.world is not None else m.world_points
+        return [fr._en(*w) for w in world or []]
+    (a, b, c), (d, e, f) = fr.matrix  # type: ignore[misc]
+    det = a * e - b * d
+    out = []
+    for x, y in pts:
+        dx, dy = x - c, y - f
+        u = (e * dx - b * dy) / det
+        v = (a * dy - d * dx) / det
+        out.append((u + fr.mean[0], fr.mean[1] - v))
+    return out
+
+
+def _measure(m: PlanMark, pts: List[Point], frames: Dict[str, Frame],
+             doc, page_box: BBox
+             ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """A measurement's value through the first scale it has, with a note
+    for every other scale that disagrees: its own ``scale``, then a frame
+    (the one it was placed by, or the page's one fitted frame), then the
+    sheet's calibration in the PDF (a ``/VP`` viewport, which is where a
+    viewer that calibrates a sheet writes it). ``(info, None)`` or
+    ``(None, reason)``."""
+    from planlens.document.scale import (page_viewports, parse_ratio,
+                                         ratio_magnification, viewport_at)
+    from planlens.ir.measure import LENGTH_IN_METRES, normalize_unit
+    area = m.kind == "area"
+    size = _ring_area(pts) if area else _path_len(pts)
+    if size <= 0:
+        return None, f"the {m.kind}'s points span nothing"
+    found: List[Dict[str, Any]] = []
+    if m.scale:
+        parsed = parse_ratio(m.scale)
+        unit = normalize_unit(parsed[3]) if parsed and parsed[3] else None
+        found.append({"from": f"scale {m.scale}", "ratio": m.scale,
+                      "m_per_pt": ratio_magnification(parsed) * PT_M,
+                      "unit": unit})
+    fr = frames.get(m.frame) if m.frame else None
+    if fr is None and not m.frame:
+        on_page = [f for f in frames.values()
+                   if f.fitted and f.page == m.page]
+        fr = on_page[0] if len(on_page) == 1 else None
+    if fr is not None and fr.fitted:
+        world = _frame_world(fr, m, pts)
+        k = UNIT_M[fr.units]
+        real = _ring_area(world) * k * k if area else _path_len(world) * k
+        found.append({"from": f"frame:{fr.id}",
+                      "ratio": fr.to_dict().get("scale"),
+                      "m_per_pt": (math.sqrt(real / size) if area
+                                   else real / size),
+                      "real_m": real,
+                      "unit": {"deg": "m", "usft": "ft"}.get(fr.units,
+                                                             fr.units)})
+    try:
+        vps, _warnings = page_viewports(doc, doc[m.page], m.page)
+        vp = viewport_at(vps, _centroid(pts),
+                         (page_box[2] - page_box[0],
+                          page_box[3] - page_box[1]))
+    except Exception:                                  # pragma: no cover
+        vp = None
+    if vp is not None and vp.is_calibrated and vp.x_per_point and \
+            vp.x_unit in LENGTH_IN_METRES:
+        found.append({"from": "viewport" + (f" {vp.name}" if vp.name
+                                            else ""),
+                      "ratio": (vp.ratio or "").strip() or None,
+                      "m_per_pt": (vp.x_per_point
+                                   * LENGTH_IN_METRES[vp.x_unit]),
+                      "unit": vp.x_unit})
+    if not found:
+        return None, ("no scale to measure by: give scale as the sheet "
+                      "prints it ('1:500', '1 in = 20 ft'), place it by a "
+                      "fitted frame, or measure on a sheet calibrated in "
+                      "the PDF")
+    use = found[0]
+    unit = m.units or (use["unit"] if use["unit"] in MEASURE_UNITS
+                       else "m")
+    u_m = LENGTH_IN_METRES[unit]
+    k = use["m_per_pt"]
+    real_m = use["real_m"] if "real_m" in use else (
+        size * k * k if area else size * k)
+    value = real_m / (u_m * u_m) if area else real_m / u_m
+    shown = f"{unit}{chr(178)}" if area else unit
+    text = f"{value:.{0 if unit == 'mm' else 2}f} {shown}"
+    notes = []
+    for other in found[1:]:
+        diff = abs(other["m_per_pt"] - k) / k
+        if diff > SCALE_DISAGREEMENT:
+            notes.append(
+                f"{other['from']} gives "
+                f"1:{_round_sig(other['m_per_pt'] / PT_M, 4):g} and "
+                f"{use['from']} gives 1:{_round_sig(k / PT_M, 4):g}: they "
+                f"differ by {diff:.0%}; the value uses {use['from']}")
+    info: Dict[str, Any] = {
+        "value": round(value, 6), "unit": shown, "text": text,
+        "scale_from": use["from"],
+        "scale": use["ratio"] or f"1:{_round_sig(k / PT_M, 4):g}",
+        "length_unit": unit, "per_pt": k / u_m}
+    if notes:
+        info["notes"] = notes
+    return info, None
+
+
+def _pdf_str(text: str) -> str:
+    """A PDF literal string of ``text`` (ASCII; anything else becomes ?)."""
+    bs = chr(92)
+    clean = "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in text)
+    return "(" + clean.replace(bs, bs + bs).replace("(", bs + "(").replace(
+        ")", bs + ")") + ")"
+
+
+def _measure_dict(info: Dict[str, Any]) -> str:
+    """The annotation's ``/Measure``: rectilinear, its ``/X`` factor the
+    length unit per point (the direction :mod:`planlens.document.scale`
+    reads)."""
+    u = _pdf_str(info["length_unit"])
+    area_u = _pdf_str("sq " + info["length_unit"])
+    per_pt = f"{info['per_pt']:.10g}"
+    return ("<</Type/Measure/Subtype/RL/R" + _pdf_str(info["scale"])
+            + "/X[<</Type/NumberFormat/U" + u + "/C " + per_pt + "/D 100>>]"
+            + "/D[<</Type/NumberFormat/U" + u + "/C 1/D 100>>]"
+            + "/A[<</Type/NumberFormat/U" + area_u + "/C 1/D 100>>]>>")
+
+
+def _write_measure(page, m: PlanMark, pts: List[Point],
+                   info: Dict[str, Any], author: str, created: str):
+    """A dimension, polylength or area as the PDF's own measurement
+    markup (``/IT`` + ``/Measure``, its value in ``/Contents``); returns
+    ``(annotation, contents)``."""
+    import pymupdf
+    doc = page.parent
+    contents = info["text"] + (f"; {m.comment}" if m.comment else "")
+    if m.kind == "dimension":
+        annot = page.add_line_annot(*_pts(page, pts))
+        if m.offset:
+            doc.xref_set_key(annot.xref, "LL", f"{m.offset:g}")
+            doc.xref_set_key(annot.xref, "LLE", "3")
+        # the value as the line's caption, drawn with the line
+        doc.xref_set_key(annot.xref, "Cap", "true")
+        doc.xref_set_key(annot.xref, "CP", "/Top")
+        intent = "/LineDimension"
+    elif m.kind == "polylength":
+        annot = page.add_polyline_annot(_pts(page, pts))
+        intent = "/PolyLineDimension"
+    else:
+        annot = page.add_polygon_annot(_pts(page, pts))
+        intent = "/PolygonDimension"
+    xref = annot.xref
+    doc.xref_set_key(xref, "IT", intent)
+    doc.xref_set_key(xref, "Measure", _measure_dict(info))
+    annot = page.load_annot(xref)
+    _info(annot, author, contents, KIND_SUBJECT[m.kind], created)
+    if m.kind == "dimension":
+        annot.set_line_ends(pymupdf.PDF_ANNOT_LE_OPEN_ARROW,
+                            pymupdf.PDF_ANNOT_LE_OPEN_ARROW)
+    filled = m.kind == "area" and m.fill
+    _style(annot, m.color, m.width, fill=(m.color if filled else None),
+           opacity=(AREA_FILL_OPACITY if filled else None))
+    return annot, contents
+
+
 def write_plan_marks(doc, plans: Sequence[Tuple[int, PlanMark]],
                      frame_specs: Sequence[Dict[str, Any]], author: str,
                      created: str):
@@ -1401,6 +1655,34 @@ def write_plan_marks(doc, plans: Sequence[Tuple[int, PlanMark]],
                             "near": near, "color": m.color, "primary": None,
                             "leader": m.leader, "author": who,
                             "comment": m.comment or m.label})
+        elif m.kind in MEASURE_KINDS:
+            info, reason = _measure(m, pts, frames, doc, ctx.box)
+            if reason is not None:
+                skip(index, m, reason)
+                continue
+            annot, contents = _write_measure(page, m, pts, info, who,
+                                             created)
+            box = to_display_bbox(page, annot.rect)
+            ctx.areas.append(box)
+            row = WrittenMarkup(
+                page=m.page, kind=m.kind, anchored_by=how, bbox=box,
+                comment=contents, author=who, xref=annot.xref, index=index,
+                uid=_uid(m.page, annot),
+                measure={k: v for k, v in info.items()
+                         if k not in ("length_unit", "per_pt")})
+            written.append(row)
+            if m.kind != "dimension":
+                # a dimension's caption carries its value; a polylength's
+                # goes beside the path's middle, an area's inside it
+                c = (_centroid(pts) if m.kind == "area"
+                     else _path_middle(pts))
+                row.label = info["text"]
+                pending.append({"row": row, "page": m.page,
+                                "text": info["text"],
+                                "near": (c[0] - 1.0, c[1] - 1.0,
+                                         c[0] + 1.0, c[1] + 1.0),
+                                "color": m.color, "primary": annot,
+                                "leader": m.leader, "author": who})
         else:
             annot = _write_shape(page, m, pts, who, created)
             box = to_display_bbox(page, annot.rect)
