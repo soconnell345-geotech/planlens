@@ -225,7 +225,7 @@ def _host_error(host, tool: str, exc: BaseException) -> Dict[str, Any]:
 
 def _annotate_locked(handle, markups, output_path, append, remove,
                      attachments, host, signer, final, dispatch,
-                     frames=None):
+                     frames=None, preview=False):
     """The part of :func:`annotate_document` done under the copy's lock:
     ``(result, output_path)``, or the JSON text of an error to return."""
     from planlens.review import markup_check
@@ -243,7 +243,7 @@ def _annotate_locked(handle, markups, output_path, append, remove,
         image = _marks.image_of(handle, attachments)
         result = _marks.write_marked_copy(
             handle, markups, output_path, append, signer, dispatch,
-            remove=remove, image=image, frames=frames)
+            remove=remove, image=image, frames=frames, preview=preview)
     except Exception as exc:  # noqa: BLE001 - a tool error, not the turn's
         return json.dumps(host.hidden(
             _host_error(host, "annotate_document", exc)))
@@ -252,23 +252,26 @@ def _annotate_locked(handle, markups, output_path, append, remove,
     if refused_here and "error" not in result:
         result["not_removed"] = (list(result.get("not_removed") or [])
                                  + refused_here)
-    out_pdf = result.get("output_path")
+    out_pdf = result.get("output_path") or result.get("preview_path")
     if out_pdf and os.path.isfile(out_pdf) and "error" not in result:
-        try:
-            markup_check.describe_copy(result, signer)
-        except Exception:  # noqa: BLE001 - the toolkit's own note stands
-            pass
-        _plan_check_images(result, out_pdf)
+        if not preview:
+            try:
+                markup_check.describe_copy(result, signer)
+            except Exception:  # noqa: BLE001 - the toolkit's note stands
+                pass
+        _plan_check_images(result, out_pdf, every_page=preview)
     return result, out_pdf
 
 
-def _plan_check_images(result: Dict[str, Any], out_pdf: str) -> None:
+def _plan_check_images(result: Dict[str, Any], out_pdf: str,
+                       every_page: bool = False) -> None:
     """A picture of each page plan markups went on, drawn from the final
     copy (the writer drew none: it wrote a temporary file), so the agent
     can look at what landed where (BACKLOG PL-50)."""
     from planlens.document.plan_marks import DRAW_KINDS, render_checks
     pages = sorted({r.get("page") for r in result.get("written") or ()
-                    if isinstance(r, dict) and r.get("kind") in DRAW_KINDS
+                    if isinstance(r, dict)
+                    and (every_page or r.get("kind") in DRAW_KINDS)
                     and isinstance(r.get("page"), int)})
     if not pages:
         return
@@ -282,12 +285,59 @@ def _plan_check_images(result: Dict[str, Any], out_pdf: str) -> None:
         "the drawing) and fix what is wrong before you report the copy")
 
 
+PREVIEW_NOTE = (
+    "a PREVIEW: nothing was written and the marked copy is unchanged. "
+    "check_images shows how the marks would land: LOOK at each picture (and "
+    "at plan_check, where the look checked a mark against its target), "
+    "adjust what is wrong, then call again without preview to write the "
+    "copy; the review kinds are checked when it is written")
+
+
+def _plan_check(result: Dict[str, Any], pdf: Optional[str], specs: list,
+                check: bool, host) -> None:
+    """The host look's check of the plan markups that name a target
+    (BACKLOG PL-51), as ``plan_check``."""
+    from planlens.review import plan_check
+    if not (check and pdf and os.path.isfile(pdf)) or "error" in result:
+        return
+    try:
+        block = plan_check.check_plan_marks(pdf, result, specs, host.look)
+    except Exception as exc:  # noqa: BLE001 - the file is written
+        block = {"error": _host_error(host, "the plan markup check",
+                                      exc).get("error")}
+    if block is not None:
+        result["plan_check"] = block
+
+
+def _finish_preview(result: Dict[str, Any], pdf: Optional[str], specs: list,
+                    check: bool, host) -> None:
+    """A preview's checks, then its temporary copy deleted: what the agent
+    keeps is the pictures and what the look said."""
+    try:
+        _plan_check(result, pdf, specs, check, host)
+    finally:
+        if pdf and os.path.isfile(pdf):
+            try:
+                os.remove(pdf)
+            except OSError:
+                pass
+    result.pop("preview_path", None)
+    result.pop("appended_to_existing", None)
+    result["preview"] = True
+    result["note"] = PREVIEW_NOTE
+    if result.get("check_images"):
+        result["check_images_note"] = (
+            "a picture of each page as it would be marked: nothing is "
+            "written yet")
+
+
 def annotate_document(handle: str, markups: Optional[list] = None,
                       output_path: str = "", append: bool = True,
                       check: bool = True, remove: Optional[list] = None,
                       attachments: Optional[Dict[str, bytes]] = None,
                       max_chars: Optional[int] = None,
-                      frames: Optional[Any] = None) -> str:
+                      frames: Optional[Any] = None,
+                      preview: bool = False) -> str:
     """Write review comments onto a COPY of the PDF, signed by the host, and
     check every mark with the host's look (``check``, default on). ``remove``
     takes marks this host wrote out of an existing marked copy
@@ -295,7 +345,8 @@ def annotate_document(handle: str, markups: Optional[list] = None,
     on that copy (``"p0.m1"``) or words from its comment or its visible
     label naming one mark -- so ``remove`` plus ``markups`` changes one mark
     and keeps the rest. There is no ``author`` argument: the signature is
-    always the host's."""
+    always the host's. ``preview`` draws the marks on pictures of their
+    pages and checks the plan markups without writing the copy."""
     from planlens.review import markup_check
     host = _host()
 
@@ -319,10 +370,14 @@ def annotate_document(handle: str, markups: Optional[list] = None,
     with (_marks.copy_lock(final) if final else contextlib.nullcontext()):
         out = _annotate_locked(handle, markups, output_path, append, remove,
                                attachments, host, signer, final, dispatch,
-                               frames=frames)
+                               frames=frames, preview=preview)
     if isinstance(out, str):
         return out
     result, out_pdf = out
+    if preview:
+        _finish_preview(result, out_pdf, list(markups or []), check, host)
+        _marks.image_frame_result(result)
+        return json.dumps(host.hidden(result))
     if check and out_pdf and os.path.isfile(out_pdf) \
             and "error" not in result:
         try:
@@ -334,6 +389,7 @@ def annotate_document(handle: str, markups: Optional[list] = None,
                                           exc).get("error")}
         if block is not None:
             result["check"] = block
+    _plan_check(result, out_pdf, list(markups or []), check, host)
     _marks.image_frame_result(result)
     return json.dumps(host.hidden(result))
 

@@ -1581,7 +1581,8 @@ class ReviewToolkit:
                                 markups: Any = None,
                                 author: Optional[str] = None,
                                 append: bool = True, frames: Any = None,
-                                check_images: bool = True
+                                check_images: bool = True,
+                                preview: bool = False
                                 ) -> Dict[str, Any]:
         from planlens.document.markup_writer import (
             DEFAULT_AUTHOR, _same_file, write_markups,
@@ -1600,6 +1601,8 @@ class ReviewToolkit:
             raise ToolError(
                 "output_path is the document itself; a marked-up copy is a "
                 "NEW file", hint="use a name like '<document>_marked.pdf'")
+        preview_path: Optional[str] = None
+        preview_images: Optional[List[Dict[str, Any]]] = None
         made_from = getattr(entry, "plotted_path", None)
         if made_from and _same_file(made_from, out_path):
             # the marks go on a copy of the PLOT, a PDF: written here it
@@ -1619,16 +1622,37 @@ class ReviewToolkit:
                 # (append) the document is not read at all, so its file
                 # stands in for it.
                 adding = bool(append) and os.path.isfile(out_path)
+                target = out_path
+                if preview:
+                    # drawn on a throwaway copy, pictured, then deleted
+                    # (BACKLOG PL-51)
+                    import shutil
+                    import uuid
+                    preview_path = target = (
+                        f"{os.path.splitext(out_path)[0]}_preview_"
+                        f"{uuid.uuid4().hex[:6]}.pdf")
+                    if adding:
+                        shutil.copyfile(out_path, target)
                 report = write_markups(
                     entry.path if adding and entry.path
-                    else entry.doc.pdf_bytes(), out_path, markups,
+                    else entry.doc.pdf_bytes(), target, markups,
                     author=author or self.author or DEFAULT_AUTHOR,
                     append=bool(append), frames=frames,
-                    check_images=bool(check_images))
+                    check_images=bool(check_images) and not preview)
+                if preview:
+                    from planlens.document.plan_marks import render_checks
+                    preview_images = render_checks(
+                        target, sorted({r.page for r in report.written}))
         except ValueError as exc:
             raise ToolError(str(exc),
                             hint="fix that markup and call again; the ones "
                                  "before it were not written either")
+        finally:
+            if preview_path and os.path.exists(preview_path):
+                try:
+                    os.remove(preview_path)
+                except OSError:
+                    pass
         out: Dict[str, Any] = {
             "handle": handle,
             "output_path": report.output,
@@ -1666,6 +1690,19 @@ class ReviewToolkit:
                 "it (labels on each other, a symbol in the wrong place, the "
                 "legend over the drawing) and fix what is wrong before you "
                 "report the copy")
+        if preview:
+            out.pop("output_path", None)
+            out.pop("appended_to_existing", None)
+            out["preview"] = True
+            out["note"] = (
+                "a PREVIEW: nothing was written. check_images shows how the "
+                "marks would land: LOOK at each picture, adjust what is "
+                "wrong, then call again without preview to write the copy")
+            if preview_images:
+                out["check_images"] = preview_images
+                out["check_images_note"] = (
+                    "a picture of each page as it would be marked: nothing "
+                    "is written yet")
         if report.duplicates:
             out["duplicates"] = report.duplicates[:20]
             out["duplicates_note"] = (

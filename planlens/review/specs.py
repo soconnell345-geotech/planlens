@@ -217,7 +217,8 @@ _ARGS: Dict[str, List[Tuple[str, str, Any]]] = {
                           ("output_path", "str", ""),
                           ("append", "bool", True), ("check", "bool", True),
                           ("remove", "opt_list", None),
-                          ("frames", "any", None)],
+                          ("frames", "any", None),
+                          ("preview", "bool", False)],
     "sheet_index": [("handle", "str", _REQUIRED), ("offset", "int", 0)],
     "check_cross_references": [("handle", "str", _REQUIRED),
                                ("pages", "any", None),
@@ -376,10 +377,10 @@ def _shown(name: str) -> Dict[str, Dict[str, Any]]:
         # frames as the toolkit describes it (BACKLOG PL-50): the model
         # needs its shape, which a bare argument would not show
         spec = _toolkit_spec(name) or {}
-        frames = ((spec.get("parameters") or {}).get("properties")
-                  or {}).get("frames")
-        if isinstance(frames, dict):
-            shown["frames"] = copy.deepcopy(frames)
+        props = (spec.get("parameters") or {}).get("properties") or {}
+        for arg in ("frames", "preview"):        # and preview (PL-51)
+            if isinstance(props.get(arg), dict):
+                shown[arg] = copy.deepcopy(props[arg])
         return shown
     if name == "search_document":
         return {"min_score": {"type": "integer", "default": 80}}

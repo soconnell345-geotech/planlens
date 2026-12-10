@@ -1628,6 +1628,10 @@ def write_markups(source: Union[str, bytes],
             report.written.extend(p_written)
             report.skipped.extend(p_skipped)
             report.skipped.sort(key=lambda r: r.get("index", 0))
+            # rows in spec order, as the review layer pairs them with their
+            # specs (plan rows came after the review rows, legends last)
+            report.written.sort(key=lambda r: (r.index is None,
+                                               r.index or 0))
         report.duplicates = duplicate_marks(report.written)
         parent = os.path.dirname(os.path.abspath(output))
         if parent:

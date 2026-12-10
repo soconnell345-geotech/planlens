@@ -39,7 +39,7 @@ def test_description_word_for_word(name):
 #: core's annotate_document tool to pass it on, which is the core keeper's
 #: change. When the fixture is captured from an app that takes it, drop the
 #: entry (the second assert says so).
-AHEAD_OF_APP = {"annotate_document": ("frames",)}
+AHEAD_OF_APP = {"annotate_document": ("frames", "preview")}
 
 
 @pytest.mark.parametrize("name", sorted(APP["tools"]))

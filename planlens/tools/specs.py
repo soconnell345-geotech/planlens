@@ -255,8 +255,14 @@ TOOL_SPECS = [
             "points}). Check the reported scale against the sheet's own. A "
             "place off the sheet is skipped and said. Labels are placed "
             "clear of each other, with a leader where they had to move; "
-            "legend entries 'auto' lists each symbol's legend text. "
-            "MEASUREMENTS: dimension, polylength and area write the PDF's "
+            "legend entries 'auto' lists each symbol's legend text. Give a "
+            "plan markup a target (what on the sheet it should sit on, run "
+            "along or span: 'the drawn boring symbol B-3', 'the north face "
+            "of the wall') and, where the host has a look, the mark is "
+            "looked at on the copy (plan_check); a proposed point with "
+            "nothing drawn under it needs none. preview=true draws the marks "
+            "on pictures of their pages without writing the copy, to look "
+            "and adjust first. MEASUREMENTS: dimension, polylength and area write the PDF's "
             "own measurement markups, which a viewer lists with their "
             "values. Their scale is scale as printed on the sheet, or else "
             "the frame they are placed by (or the page's one fitted frame), "
@@ -477,7 +483,11 @@ TOOL_SPECS = [
                                                       "dimension). Not drawn; "
                                                       "it is what a check of "
                                                       "the mark's place "
-                                                      "compares with."},
+                                                      "compares with. For a "
+                                                      "plan markup: what on "
+                                                      "the sheet it should "
+                                                      "sit on, run along or "
+                                                      "span."},
                             "label_reads": {
                                 "type": "string",
                                 "enum": ["across", "up", "down",
@@ -547,6 +557,12 @@ TOOL_SPECS = [
                                  "description": "Default true: a PNG of "
                                                 "each page plan markups went "
                                                 "on, to look at."},
+                "preview": {"type": "boolean",
+                            "description": "Draw the marks on pictures of "
+                                           "their pages WITHOUT writing the "
+                                           "copy (check_images), to look and "
+                                           "adjust first; call again without "
+                                           "it to write."},
             },
             "required": ["handle", "output_path", "markups"],
         },

@@ -523,7 +523,8 @@ def _destination(final: str, handle: str, signer: str, image=None):
 
 def write_marked_copy(handle: str, markups: Optional[list], output_path: str,
                       append: bool, author: str, call, remove=None,
-                      image=None, frames=None) -> Dict[str, Any]:
+                      image=None, frames=None, preview=False
+                      ) -> Dict[str, Any]:
     """Write ``annotate_document``'s marked copy safely (see the section
     comment): to a temporary file, then swapped in. ``call(args) -> str`` runs
     planlens' annotate_document (the host's dispatch). ``remove`` takes marks
@@ -541,7 +542,8 @@ def write_marked_copy(handle: str, markups: Optional[list], output_path: str,
     try:
         with copy_lock(markup_output_path(output_path, handle)):
             result = _write_marked_copy(handle, markups, output_path, append,
-                                        author, call, remove, image, frames)
+                                        author, call, remove, image, frames,
+                                        preview)
     except MarkedCopyNotWritten as exc:
         return {"error": str(exc), "hint": WRITE_FAILED_HINT}
     # The host's last word on the result (the app checks the documents the
@@ -1064,7 +1066,8 @@ def _nothing_written(result: Dict[str, Any], final: str, existed: bool,
 
 
 def _write_marked_copy(handle, markups, output_path, append, author, call,
-                       remove, image=None, frames=None) -> Dict[str, Any]:
+                       remove, image=None, frames=None, preview=False
+                       ) -> Dict[str, Any]:
     """:func:`write_marked_copy`; a file-system failure raises
     :class:`MarkedCopyNotWritten` (D5)."""
     import shutil
@@ -1239,6 +1242,21 @@ def _write_marked_copy(handle, markups, output_path, append, author, call,
             # (live smoke wave 3, F3: F04's first call saved a 0-mark copy).
             return _nothing_written(result, final, existed,
                                     bool(marks), removed, refused)
+        if preview:
+            # a preview (BACKLOG PL-51): the marked temporary copy is kept
+            # beside the final one for its pictures and checks, then
+            # deleted by the caller; the final copy is not touched
+            import uuid
+            keep = (f"{os.path.splitext(final)[0]}_preview_"
+                    f"{uuid.uuid4().hex[:6]}.pdf")
+            try:
+                os.replace(tmp, keep)
+            except OSError as exc:
+                raise _write_failure(keep, exc) from exc
+            result.pop("output_path", None)
+            result["preview_path"] = keep
+            _merge_adjusted(result, unsigned)
+            return result
         try:
             written, moved = _replace_into(tmp, final)
         except OSError as exc:

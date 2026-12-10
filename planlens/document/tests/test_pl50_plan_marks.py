@@ -525,3 +525,40 @@ def test_a_measurement_with_no_scale_is_skipped_and_said(tmp_path):
         check_images=False)
     assert report.n_written == 0
     assert "no scale" in report.skipped[0]["reason"]
+
+
+# -- PL-51: rows in spec order, and a preview --------------------------------
+
+def test_rows_come_back_in_the_order_the_specs_were_given(tmp_path):
+    src, out = tmp_path / "plan.pdf", tmp_path / "out.pdf"
+    _sheet(src)
+    report = write_markups(str(src), str(out), [
+        {"kind": "legend", "page": 0, "entries": [
+            {"glyph": "circle", "text": "Boring"}]},
+        {"kind": "symbol", "page": 0, "point": [200, 200]},
+        {"kind": "box", "page": 0, "bbox": [300, 300, 340, 330],
+         "comment": "made up"}], check_images=False)
+    assert [r.kind for r in report.written] == ["legend", "symbol", "box"]
+    assert [r.index for r in report.written] == [0, 1, 2]
+
+
+def test_the_toolkit_previews_without_writing(tmp_path):
+    from planlens.tools import ReviewToolkit
+    src = tmp_path / "plan.pdf"
+    _sheet(src)
+    folder = tmp_path / "out"
+    kit = ReviewToolkit(output_dir=str(folder))
+    try:
+        opened = kit.call("open_document", {"source": str(src)})
+        out = kit.call("annotate_document", {
+            "handle": opened["handle"], "output_path": "plan_marked.pdf",
+            "preview": True,
+            "markups": [{"kind": "symbol", "page": 0, "point": [200, 200],
+                         "label": "B-1", "comment": "made up"}]})
+    finally:
+        kit.close()
+    assert out.get("preview") is True, out
+    assert "output_path" not in out
+    assert os.path.isfile(out["check_images"][0]["path"])
+    assert not (folder / "plan_marked.pdf").exists()
+    assert not list(folder.glob("*_preview_*.pdf"))
