@@ -673,6 +673,15 @@ Apache-2.0/MIT/BSD).
   were dropped). The default stays `"."`; a value beside a separator
   that cannot be a thousands separator now carries a `note` naming the
   other mark. No tool specification moves.
+- **0.19.0** — plan markups: symbols with labels, a legend, lines,
+  arrows, polylines, polygons, clouds, and measurements (dimension,
+  polylength, area) as the PDF's own measurement markups, all written by
+  `annotate_document`; a new `frames` argument places marks by survey
+  coordinates through control points, with residuals, scale and north
+  reported; a check picture of each marked page; `preview` draws without
+  writing; in `planlens.review` the host's look checks plan markups that
+  name a target. The core's wrapper must pass `frames` and `preview` on.
+  Nothing that 0.18.1 published was removed or renamed.
 
 ### Hosts where OpenCV cannot load
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.19.0 — 2026-12-09
 
 - **Plan markups, and placing marks by survey coordinates (app BACKLOG
   PL-50; `annotate_document`'s specification moves).** Asked for by the
@@ -58,6 +58,27 @@
   gives the value, unit, text and the scale it used, and a note wherever
   two available scales differ by more than 2 %. `units` states the value
   in m, cm, mm, ft, in or yd. Not built: `stamp`.
+
+- **Draw, then look (app BACKLOG PL-51; `annotate_document`'s specification
+  moves).** The owner's idea the same day: "draw a line with known
+  coordinates and then take a look at it". (a) In `planlens.review`, a plan
+  markup or measurement that names its `target` (what on the sheet it
+  should sit on, run along, enclose or span) is looked at on the copy by
+  the host's look, one narrow question on a crop round the mark (the new
+  `planlens.review.plan_check`); the result's `plan_check` gives the
+  confirmed, misplaced and unsure marks, what the look saw, and how many
+  had no target (a proposed point has nothing drawn under it to compare
+  with). At most 40 a call. The review kinds' check is unchanged. (b)
+  `preview=true` draws the marks on pictures of their pages and runs that
+  check without writing the copy (the toolkit and the review layer both):
+  the temporary copy is deleted, an existing marked copy is untouched, and
+  the agent adjusts before writing. **For the apps:** the core's wrapper
+  passes `preview` on as it does `frames` (both in `AHEAD_OF_APP`); the
+  check itself needs no core change. **A repair:** rows of a call that
+  mixed review and plan markups came back review rows first (and legends
+  last), while the review layer pairs rows with specs by order, so the
+  review kinds' check could compare a mark with another mark's spec; rows
+  now come back in the order the specs were given.
 
 ## 0.18.1 — 2026-12-01
 
