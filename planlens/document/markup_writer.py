@@ -591,6 +591,11 @@ class WriteReport:
     skipped: List[Dict[str, Any]] = field(default_factory=list)
     adjusted: List[Dict[str, Any]] = field(default_factory=list)
     duplicates: List[Dict[str, Any]] = field(default_factory=list)
+    #: Each survey frame's fit (:mod:`planlens.document.plan_marks`): its
+    #: residuals, scale and north, or why it was refused.
+    frames: List[Dict[str, Any]] = field(default_factory=list)
+    #: A PNG of each page the plan markups went on, for a look at the result.
+    check_images: List[Dict[str, Any]] = field(default_factory=list)
 
     @property
     def n_written(self) -> int:
@@ -615,6 +620,10 @@ class WriteReport:
             out["adjusted"] = list(self.adjusted)
         if self.duplicates:
             out["duplicates"] = list(self.duplicates)
+        if self.frames:
+            out["frames"] = list(self.frames)
+        if self.check_images:
+            out["check_images"] = list(self.check_images)
         return out
 
 
@@ -1481,7 +1490,9 @@ def write_markups(source: Union[str, bytes],
                   markups: Sequence[Union[MarkupSpec, Dict[str, Any]]],
                   *,
                   author: str = DEFAULT_AUTHOR,
-                  append: bool = True) -> WriteReport:
+                  append: bool = True,
+                  frames: Any = None,
+                  check_images: bool = True) -> WriteReport:
     """Write review markups onto a copy of ``source``, saved as ``output``.
 
     ``markups`` are :class:`MarkupSpec` objects or the dicts they are built
@@ -1492,21 +1503,39 @@ def write_markups(source: Union[str, bytes],
     a reader must be able to tell from a person's. With ``append=True`` an
     existing ``output`` is the base, so a second call adds to the first call's
     file; with ``append=False`` it is overwritten from ``source``.
+
+    The plan kinds (:data:`planlens.document.plan_marks.DRAW_KINDS`: line,
+    arrow, polyline, polygon, cloud, symbol, label, legend) are written by
+    :func:`planlens.document.plan_marks.write_plan_marks` after the review
+    kinds, with ``frames`` (survey coordinates fitted to control points)
+    for the marks placed by coordinates; with ``check_images`` a PNG of
+    each page they went on is written beside ``output``.
     """
     import pymupdf
+    from planlens.document import plan_marks as _plan
 
     if _same_file(source, output):
         raise ValueError(
             "output must be a different file from source: write_markups never "
             "modifies the document it reads")
-    specs = [m if isinstance(m, MarkupSpec) else MarkupSpec.from_dict(m)
-             for m in markups]
+    specs: List[Tuple[int, MarkupSpec]] = []
+    plans: List[Tuple[int, Any]] = []
+    for i, m in enumerate(markups):
+        if isinstance(m, MarkupSpec):
+            specs.append((i, m))
+        elif _plan.is_plan_mark(m):
+            plans.append((i, _plan.PlanMark.from_dict(m)))
+        else:
+            specs.append((i, MarkupSpec.from_dict(m)))
+    frame_specs = _plan.parse_frames(frames)
     appended = bool(append) and os.path.isfile(output)
     base = _read_bytes(output if appended else source)
     report = WriteReport(output=os.path.abspath(output), author=author,
                          appended=appended)
-    report.adjusted = [{"index": i, "notes": list(s.adjustments)}
-                       for i, s in enumerate(specs) if s.adjustments]
+    report.adjusted = sorted(
+        [{"index": i, "notes": list(s.adjustments)}
+         for i, s in specs + plans if s.adjustments],
+        key=lambda a: a["index"])
     doc = pymupdf.open(stream=base, filetype="pdf")
     reader: List[Optional[Document]] = [None]
     annots_by_page: Dict[int, List[Markup]] = {}
@@ -1522,7 +1551,7 @@ def write_markups(source: Union[str, bytes],
         return reader[0]
 
     try:
-        for index, spec in enumerate(specs):
+        for index, spec in specs:
             if not 0 <= spec.page < doc.page_count:
                 report.skipped.append({
                     "index": index, "page": spec.page, "kind": spec.kind,
@@ -1587,6 +1616,13 @@ def write_markups(source: Union[str, bytes],
             # before the next spec, or a reply naming a markup written in this
             # same call would not find it.
             annots_by_page.pop(spec.page, None)
+        plan_pages: set = set()
+        if plans or frame_specs:
+            p_written, p_skipped, report.frames, plan_pages =                 _plan.write_plan_marks(doc, plans, frame_specs, author,
+                                       created)
+            report.written.extend(p_written)
+            report.skipped.extend(p_skipped)
+            report.skipped.sort(key=lambda r: r.get("index", 0))
         report.duplicates = duplicate_marks(report.written)
         parent = os.path.dirname(os.path.abspath(output))
         if parent:
@@ -1608,4 +1644,6 @@ def write_markups(source: Union[str, bytes],
         doc.close()
         if reader[0] is not None:
             reader[0].close()
+    if check_images and plan_pages:
+        report.check_images = _plan.render_checks(output, sorted(plan_pages))
     return report

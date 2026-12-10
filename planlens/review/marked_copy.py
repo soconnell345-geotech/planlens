@@ -523,7 +523,7 @@ def _destination(final: str, handle: str, signer: str, image=None):
 
 def write_marked_copy(handle: str, markups: Optional[list], output_path: str,
                       append: bool, author: str, call, remove=None,
-                      image=None) -> Dict[str, Any]:
+                      image=None, frames=None) -> Dict[str, Any]:
     """Write ``annotate_document``'s marked copy safely (see the section
     comment): to a temporary file, then swapped in. ``call(args) -> str`` runs
     planlens' annotate_document (the host's dispatch). ``remove`` takes marks
@@ -541,7 +541,7 @@ def write_marked_copy(handle: str, markups: Optional[list], output_path: str,
     try:
         with copy_lock(markup_output_path(output_path, handle)):
             result = _write_marked_copy(handle, markups, output_path, append,
-                                        author, call, remove, image)
+                                        author, call, remove, image, frames)
     except MarkedCopyNotWritten as exc:
         return {"error": str(exc), "hint": WRITE_FAILED_HINT}
     # The host's last word on the result (the app checks the documents the
@@ -1064,13 +1064,21 @@ def _nothing_written(result: Dict[str, Any], final: str, existed: bool,
 
 
 def _write_marked_copy(handle, markups, output_path, append, author, call,
-                       remove, image=None) -> Dict[str, Any]:
+                       remove, image=None, frames=None) -> Dict[str, Any]:
     """:func:`write_marked_copy`; a file-system failure raises
     :class:`MarkedCopyNotWritten` (D5)."""
     import shutil
+    from planlens.document.plan_marks import is_plan_mark
     marks, problem = markups_with_pages(markups)
     if problem is not None:
         return problem
+    plan = bool(frames) or any(is_plan_mark(m) for m in marks)
+    if plan and image is not None:
+        return {"error": "plan markups (symbol, label, line, arrow, "
+                         "polyline, polygon, cloud, legend) and frames go "
+                         "on a PDF; this document is an image",
+                "hint": "mark the image with box, circle, callout or note, "
+                        "or open the plan as a PDF"}
     problem = remove_problem(remove)
     if problem is not None:
         return problem
@@ -1191,10 +1199,14 @@ def _write_marked_copy(handle, markups, output_path, append, author, call,
             frame = {"image_px": [picture.width, picture.height],
                      "scale": [sx, sy]}
         if marks:
-            raw = call({"handle": handle, "output_path": tmp,
-                        "markups": marks, "author": author,
-                        # onto the temporary copy when there is one
-                        "append": bool(remove or append or fresh_image)})
+            args = {"handle": handle, "output_path": tmp,
+                    "markups": marks, "author": author,
+                    # onto the temporary copy when there is one
+                    "append": bool(remove or append or fresh_image)}
+            if plan:
+                # the pictures are drawn of the final copy, not this one
+                args.update(frames=frames, check_images=False)
+            raw = call(args)
             try:
                 result = json.loads(raw)
             except (TypeError, ValueError):

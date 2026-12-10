@@ -224,7 +224,8 @@ def _host_error(host, tool: str, exc: BaseException) -> Dict[str, Any]:
 
 
 def _annotate_locked(handle, markups, output_path, append, remove,
-                     attachments, host, signer, final, dispatch):
+                     attachments, host, signer, final, dispatch,
+                     frames=None):
     """The part of :func:`annotate_document` done under the copy's lock:
     ``(result, output_path)``, or the JSON text of an error to return."""
     from planlens.review import markup_check
@@ -242,7 +243,7 @@ def _annotate_locked(handle, markups, output_path, append, remove,
         image = _marks.image_of(handle, attachments)
         result = _marks.write_marked_copy(
             handle, markups, output_path, append, signer, dispatch,
-            remove=remove, image=image)
+            remove=remove, image=image, frames=frames)
     except Exception as exc:  # noqa: BLE001 - a tool error, not the turn's
         return json.dumps(host.hidden(
             _host_error(host, "annotate_document", exc)))
@@ -257,14 +258,36 @@ def _annotate_locked(handle, markups, output_path, append, remove,
             markup_check.describe_copy(result, signer)
         except Exception:  # noqa: BLE001 - the toolkit's own note stands
             pass
+        _plan_check_images(result, out_pdf)
     return result, out_pdf
+
+
+def _plan_check_images(result: Dict[str, Any], out_pdf: str) -> None:
+    """A picture of each page plan markups went on, drawn from the final
+    copy (the writer drew none: it wrote a temporary file), so the agent
+    can look at what landed where (BACKLOG PL-50)."""
+    from planlens.document.plan_marks import DRAW_KINDS, render_checks
+    pages = sorted({r.get("page") for r in result.get("written") or ()
+                    if isinstance(r, dict) and r.get("kind") in DRAW_KINDS
+                    and isinstance(r.get("page"), int)})
+    if not pages:
+        return
+    try:
+        result["check_images"] = render_checks(out_pdf, pages)
+    except Exception:  # noqa: BLE001 - the copy is written; pictures are extra
+        return
+    result["check_images_note"] = (
+        "a picture of each page the plan markups went on: LOOK at it "
+        "(labels on each other, a symbol in the wrong place, the legend over "
+        "the drawing) and fix what is wrong before you report the copy")
 
 
 def annotate_document(handle: str, markups: Optional[list] = None,
                       output_path: str = "", append: bool = True,
                       check: bool = True, remove: Optional[list] = None,
                       attachments: Optional[Dict[str, bytes]] = None,
-                      max_chars: Optional[int] = None) -> str:
+                      max_chars: Optional[int] = None,
+                      frames: Optional[Any] = None) -> str:
     """Write review comments onto a COPY of the PDF, signed by the host, and
     check every mark with the host's look (``check``, default on). ``remove``
     takes marks this host wrote out of an existing marked copy
@@ -295,7 +318,8 @@ def annotate_document(handle: str, markups: Optional[list] = None,
     # after this one's marks are in; the look's check runs outside it.
     with (_marks.copy_lock(final) if final else contextlib.nullcontext()):
         out = _annotate_locked(handle, markups, output_path, append, remove,
-                               attachments, host, signer, final, dispatch)
+                               attachments, host, signer, final, dispatch,
+                               frames=frames)
     if isinstance(out, str):
         return out
     result, out_pdf = out

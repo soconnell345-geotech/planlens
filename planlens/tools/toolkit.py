@@ -1580,7 +1580,9 @@ class ReviewToolkit:
     def _tool_annotate_document(self, handle: str, output_path: str,
                                 markups: Any = None,
                                 author: Optional[str] = None,
-                                append: bool = True) -> Dict[str, Any]:
+                                append: bool = True, frames: Any = None,
+                                check_images: bool = True
+                                ) -> Dict[str, Any]:
         from planlens.document.markup_writer import (
             DEFAULT_AUTHOR, _same_file, write_markups,
         )
@@ -1621,7 +1623,8 @@ class ReviewToolkit:
                     entry.path if adding and entry.path
                     else entry.doc.pdf_bytes(), out_path, markups,
                     author=author or self.author or DEFAULT_AUTHOR,
-                    append=bool(append))
+                    append=bool(append), frames=frames,
+                    check_images=bool(check_images))
         except ValueError as exc:
             raise ToolError(str(exc),
                             hint="fix that markup and call again; the ones "
@@ -1649,6 +1652,20 @@ class ReviewToolkit:
             out["written_truncated_after"] = nxt
         if report.adjusted:
             out["adjusted"] = report.adjusted[:20]
+        if report.frames:
+            out["frames"] = report.frames
+            if any(f.get("status") != "fitted" for f in report.frames):
+                out["frames_note"] = (
+                    "a refused frame placed nothing: its marks are in the "
+                    "skipped rows. Its reason says which control point to "
+                    "check; zoom on it, read its place again, and call again")
+        if report.check_images:
+            out["check_images"] = report.check_images
+            out["check_images_note"] = (
+                "a picture of each page the plan markups went on: LOOK at "
+                "it (labels on each other, a symbol in the wrong place, the "
+                "legend over the drawing) and fix what is wrong before you "
+                "report the copy")
         if report.duplicates:
             out["duplicates"] = report.duplicates[:20]
             out["duplicates_note"] = (

@@ -239,7 +239,24 @@ TOOL_SPECS = [
             "same output_path adds to it. The result lists what went on and "
             "WHAT DID NOT — a markup whose quote is not on the page is "
             "skipped with a reason, not moved somewhere else, so read the "
-            "skipped list and re-anchor those comments."),
+            "skipped list and re-anchor those comments. PLAN MARKUPS (a "
+            "survey plan's investigation points, a footprint, a route): "
+            "symbol (a small glyph at one place, with its ID as label and "
+            "its meaning as legend), label, line, arrow, polyline, polygon, "
+            "cloud and legend, each with an optional color. They follow the "
+            "same rule: a place comes from a tool result -- points or bbox "
+            "in page points, a zoomed view with image_box / image_points, "
+            "or a FRAME: give frames=[{id, units, control: [{page, anchor, "
+            "x, y}, ...]}], each control point a page place you found (a "
+            "grid intersection, a monument, an existing boring, zoomed) "
+            "with its real coordinates, and the fit reports each control "
+            "point's residual, the scale and north, and refuses when they "
+            "disagree; then anchor a mark as {frame, x, y} (or {frame, "
+            "points}). Check the reported scale against the sheet's own. A "
+            "place off the sheet is skipped and said. Labels are placed "
+            "clear of each other, with a leader where they had to move; "
+            "legend entries 'auto' lists each symbol's legend text. The "
+            "result gives check_images: LOOK at them before you report."),
         "parameters": {
             "type": "object",
             "properties": {
@@ -257,7 +274,10 @@ TOOL_SPECS = [
                             "kind": {
                                 "type": "string",
                                 "enum": ["note", "highlight", "box", "circle",
-                                         "callout", "reply"],
+                                         "callout", "reply", "symbol",
+                                         "label", "line", "arrow",
+                                         "polyline", "polygon", "cloud",
+                                         "legend"],
                                 "description": "note = a sticky note at a "
                                                "spot; highlight = over the "
                                                "words quoted; box = a red "
@@ -268,7 +288,16 @@ TOOL_SPECS = [
                                                "text box with a leader "
                                                "pointing at a spot; reply = "
                                                "an answer threaded onto an "
-                                               "existing markup."},
+                                               "existing markup. Plan "
+                                               "kinds: symbol = a glyph at "
+                                               "one place; label = text at "
+                                               "one place; line / arrow = "
+                                               "two points (the arrow's "
+                                               "head at the second); "
+                                               "polyline = 2+ points; "
+                                               "polygon / cloud = 3+ points "
+                                               "or a bbox; legend = a box of "
+                                               "glyph + text rows."},
                             "page": {"type": "integer", "minimum": 0,
                                      "description": "0-based, as everywhere "
                                                     "else."},
@@ -306,13 +335,105 @@ TOOL_SPECS = [
                                                          "that image, as the "
                                                          "look reported it."},
                             "label": {"type": "string",
-                                      "description": "Box, circle or "
-                                                     "highlight only: a few "
-                                                     "words drawn ON the page "
-                                                     "beside the mark (the "
-                                                     "comment is what opens "
-                                                     "in the comments "
-                                                     "list)."},
+                                      "description": "Box, circle, "
+                                                     "highlight or symbol: a "
+                                                     "few words drawn ON the "
+                                                     "page beside the mark "
+                                                     "(the comment is what "
+                                                     "opens in the comments "
+                                                     "list); a label kind's "
+                                                     "own text."},
+                            "frame": {"type": "string",
+                                      "description": "Plan kinds: the id of "
+                                                     "a frame in frames; x, "
+                                                     "y (or points) are then "
+                                                     "in its units."},
+                            "x": {"type": "number",
+                                  "description": "With frame: easting (or "
+                                                 "longitude)."},
+                            "y": {"type": "number",
+                                  "description": "With frame: northing (or "
+                                                 "latitude)."},
+                            "points": {"type": "array",
+                                       "items": {"type": "array",
+                                                 "items": {"type": "number"},
+                                                 "minItems": 2,
+                                                 "maxItems": 2},
+                                       "description": "Line, arrow, "
+                                                      "polyline, polygon, "
+                                                      "cloud: [[x, y], ...] "
+                                                      "in page points, or "
+                                                      "in the frame's units "
+                                                      "with frame."},
+                            "image_points": {"type": "array",
+                                             "items": {"type": "array",
+                                                       "items": {
+                                                           "type": "number"},
+                                                       "minItems": 2,
+                                                       "maxItems": 2},
+                                             "description": "With view: a "
+                                                            "shape's points "
+                                                            "on the 0-999 "
+                                                            "grid of a "
+                                                            "zoomed look."},
+                            "glyph": {"type": "string",
+                                      "enum": ["circle", "circle-cross",
+                                               "half-filled-circle",
+                                               "triangle", "square",
+                                               "diamond", "star"],
+                                      "description": "Symbol only."},
+                            "fill": {"type": "boolean",
+                                     "description": "Symbol: solid glyph; "
+                                                    "polygon / cloud: a "
+                                                    "see-through fill."},
+                            "size": {"type": "number",
+                                     "description": "Symbol: width in "
+                                                    "points (default 9)."},
+                            "color": {"type": "string",
+                                      "description": "Plan kinds only: a "
+                                                     "name (red, blue, "
+                                                     "green, black, ...) or "
+                                                     "'#RRGGBB'. The review "
+                                                     "kinds keep their fixed "
+                                                     "colours."},
+                            "width": {"type": "number",
+                                      "description": "Line width in points "
+                                                     "(plan kinds)."},
+                            "legend": {"type": "string",
+                                       "description": "Symbol, line or "
+                                                      "cloud: what it means, "
+                                                      "for a legend with "
+                                                      "entries 'auto' (e.g. "
+                                                      "'Proposed boring')."},
+                            "leader": {"type": "boolean",
+                                       "description": "Symbol or label: "
+                                                      "force (true) or "
+                                                      "forbid (false) a "
+                                                      "leader; left out, one "
+                                                      "is drawn when the "
+                                                      "label had to move "
+                                                      "away."},
+                            "entries": {"type": "array",
+                                        "items": {"type": "object"},
+                                        "description": "Legend only: [{glyph, "
+                                                       "fill, color, text}] "
+                                                       "(kind line or cloud "
+                                                       "for a line's or a "
+                                                       "cloud's row). Left "
+                                                       "out: every mark of "
+                                                       "this call that has a "
+                                                       "legend text."},
+                            "position": {"type": "string",
+                                         "enum": ["free-area", "top-left",
+                                                  "top-right", "bottom-left",
+                                                  "bottom-right"],
+                                         "description": "Legend only: "
+                                                        "'free-area' "
+                                                        "(default: the "
+                                                        "clearest place) or "
+                                                        "a corner; a bbox "
+                                                        "puts it there "
+                                                        "instead."},
                             "target": {"type": "string",
                                        "description": "What the mark is ON, "
                                                       "in a few words or as "
@@ -374,6 +495,23 @@ TOOL_SPECS = [
                                           "already exists is added to. false "
                                           "starts the marked-up copy again "
                                           "from the source."},
+                "frames": {"type": "array",
+                           "items": {"type": "object"},
+                           "description": "Survey frames for plan markups: "
+                                          "[{id, units ('m', 'ft', 'usft' or "
+                                          "'deg' for lon/lat), transform "
+                                          "('similarity' default, or "
+                                          "'affine'), tolerance_pt (default "
+                                          "5), control: [{page, anchor: "
+                                          "{bbox | point | view + "
+                                          "image_box}, x, y}, ...]}]. Two "
+                                          "control points fix a similarity "
+                                          "exactly, with no check; give "
+                                          "three or more, spread out."},
+                "check_images": {"type": "boolean",
+                                 "description": "Default true: a PNG of "
+                                                "each page plan markups went "
+                                                "on, to look at."},
             },
             "required": ["handle", "output_path", "markups"],
         },

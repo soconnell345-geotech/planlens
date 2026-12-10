@@ -1,0 +1,107 @@
+"""PL-50 through the host layer: plan markups and a survey frame passed by
+``planlens.review``'s ``annotate_document``, written onto the final copy,
+signed by the host, not sent to the look's placement check (it checks the
+review kinds), with the check picture drawn from the final copy.
+
+Made-up plan: three crosses at made-up coordinates at 1:1000.
+"""
+
+import json
+import os
+
+import pytest
+
+pymupdf = pytest.importorskip("pymupdf")
+
+from planlens import review  # noqa: E402
+
+S = 72.0 / 0.0254 / 1000.0
+CONTROL = [(20.0, 20.0), (100.0, 80.0), (60.0, 110.0)]
+
+
+def _place(e, n):
+    return (100.0 + e * S, 560.0 - n * S)
+
+
+def _plan() -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page(width=792, height=612)
+    for e, n in CONTROL:
+        x, y = _place(e, n)
+        page.draw_line((x - 4, y), (x + 4, y))
+        page.draw_line((x, y - 4), (x, y + 4))
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+class CountingLook:
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, image, question, kind):
+        self.calls += 1
+        return json.dumps({"inside": "", "same_thing": False,
+                           "encloses": False, "sure": False})
+
+
+def test_plan_marks_and_a_frame_go_through_the_host(tmp_path):
+    look = CountingLook()
+    review.configure(review.ReviewHost(
+        look=look, working_folder=lambda: str(tmp_path),
+        signer="Test Reviewer (AI draft)"))
+    att = {"plan.pdf": _plan()}
+    opened = json.loads(review.call("open_document", {"source": "plan.pdf"},
+                                    attachments=att))
+    control = []
+    for e, n in CONTROL:
+        x, y = _place(e, n)
+        control.append({"page": 0, "anchor": {"bbox": [x - 2, y - 2,
+                                                         x + 2, y + 2]},
+                        "x": 1000.0 + e, "y": 2000.0 + n})
+    marked = json.loads(review.call("annotate_document", {
+        "handle": opened["handle"], "output_path": "plan_marked.pdf",
+        "frames": [{"id": "site", "units": "m", "control": control}],
+        "markups": [
+            {"kind": "symbol", "page": 0, "glyph": "circle-cross",
+             "comment": "existing boring", "label": "B-1",
+             "legend": "Existing boring", "frame": "site",
+             "x": 1050.0, "y": 2050.0},
+            {"kind": "legend", "page": 0, "comment": ""}]},
+        attachments=att))
+    assert "error" not in marked, marked
+    assert marked["n_written"] == 2
+    assert marked["author"] == "Test Reviewer (AI draft)"
+    assert marked["frames"][0]["status"] == "fitted"
+    final = tmp_path / "plan_marked.pdf"
+    assert final.is_file()
+    (img,) = marked["check_images"]
+    assert os.path.isfile(img["path"])
+    assert os.path.dirname(img["path"]) == str(tmp_path)
+    assert "plan_marked" in os.path.basename(img["path"])
+    assert look.calls == 0
+    symbol = next(r for r in marked["written"] if r["kind"] == "symbol")
+    x0, y0, x1, y1 = symbol["bbox"]
+    ex, ey = _place(50.0, 50.0)
+    assert abs((x0 + x1) / 2 - ex) < 1.0 and abs((y0 + y1) / 2 - ey) < 1.0
+
+
+def test_plan_marks_on_an_image_are_refused(tmp_path):
+    pytest.importorskip("PIL")
+    from io import BytesIO
+    from PIL import Image
+    buf = BytesIO()
+    Image.new("RGB", (400, 300), "white").save(buf, format="PNG")
+    review.configure(review.ReviewHost(
+        look=CountingLook(), working_folder=lambda: str(tmp_path),
+        signer="Test Reviewer (AI draft)"))
+    att = {"photo.png": buf.getvalue()}
+    opened = json.loads(review.call("open_document", {"source": "photo.png"},
+                                    attachments=att))
+    if "error" in opened:
+        pytest.skip("this planlens build does not open images")
+    marked = json.loads(review.call("annotate_document", {
+        "handle": opened["handle"], "output_path": "photo_marked.pdf",
+        "markups": [{"kind": "symbol", "page": 0, "comment": "x",
+                     "point": [10, 10]}]}, attachments=att))
+    assert "error" in marked and "image" in marked["error"]

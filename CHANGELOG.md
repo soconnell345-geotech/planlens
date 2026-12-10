@@ -1,5 +1,48 @@
 # Changelog
 
+## Unreleased
+
+- **Plan markups, and placing marks by survey coordinates (app BACKLOG
+  PL-50; `annotate_document`'s specification moves).** Asked for by the
+  owner through the GSE maintainer: mark up a survey plan with existing and
+  proposed investigation points, a symbol per point, its ID and a legend,
+  as editable annotations in Revu. `annotate_document` takes eight new
+  kinds, written by the new `planlens.document.plan_marks`: `symbol` (a
+  glyph at one place: circle, circle-cross, half-filled-circle, triangle,
+  square, diamond or star, filled or not, sized in points), `label` (text
+  at one place), `line`, `arrow`, `polyline`, `polygon`, `cloud` (a polygon
+  or a bbox with the cloudy border, `/IT /PolygonCloud`) and `legend` (a box
+  of glyph + text rows, `entries: "auto"` listing each mark's `legend`
+  text, placed in the clearest area, a corner or a bbox). The plan kinds
+  take a `color` (the review kinds keep their fixed colours and still
+  ignore one). A symbol's parts (the cross, the filled half) and its label
+  are grouped to it with `/IRT` + `/RT /Group`, as a box's label is, so a
+  viewer moves them together; labels are placed clear of each other, of
+  the call's symbols, of the marks already on the page and of the drawing's
+  ink, with a leader where one had to move away. **Frames:** a new
+  `frames` argument fits a similarity (default) or affine transform from
+  survey coordinates (m, ft, US survey ft, or lon/lat in degrees) to the
+  page, from control points that each pair a page place found by a tool (a
+  bbox, a point, or a zoomed view + image_box, held to the same 300 pt
+  limit as a mark) with real coordinates; marks then anchor as `{frame, x,
+  y}` or `{frame, points}`. The fit reports each control point's residual,
+  the scale (`1:1000`) and north, and is refused, with the reason, for too
+  few points, collinear points (affine) or a residual over `tolerance_pt`
+  (default 5 pt); a refused frame places nothing. A place off the sheet is
+  skipped and said. Rotated pages are handled by the fit. **Check
+  images:** a PNG of each page the plan markups went on (`check_images`),
+  for the agent to look at. In `planlens.review` the plan kinds pass
+  through, `frames` is a new argument, the look's placement check still
+  covers only the review kinds, the pictures are drawn from the final copy,
+  and plan markups on an image document are refused. MuPDF 1.27 closes a
+  cloud's last scallop with a straight chord; the cloud's appearance is
+  stroked open instead. **For the apps:** the core's own `annotate_document`
+  wrapper must pass `frames` on before an agent can use frames (the app's
+  recorded spec lacks it; `review/tests/test_host_specs.py` lists it in
+  `AHEAD_OF_APP`); the new kinds and fields reach the agent through the
+  toolkit's markup schema with no core change. Not built: `dimension` /
+  measure and `stamp`.
+
 ## 0.18.1 — 2026-12-01
 
 - **A decimal comma is read whole (app BACKLOG PL-48; no tool specification moves).**

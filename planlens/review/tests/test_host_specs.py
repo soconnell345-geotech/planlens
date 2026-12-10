@@ -34,9 +34,23 @@ def test_description_word_for_word(name):
     assert MINE[name]["description"] == APP["tools"][name]["description"]
 
 
+#: Arguments planlens' host spec has that the app's own wrapper does not
+#: take yet: annotate_document's frames (BACKLOG PL-50, 2026-12-09) needs the
+#: core's annotate_document tool to pass it on, which is the core keeper's
+#: change. When the fixture is captured from an app that takes it, drop the
+#: entry (the second assert says so).
+AHEAD_OF_APP = {"annotate_document": ("frames",)}
+
+
 @pytest.mark.parametrize("name", sorted(APP["tools"]))
 def test_input_schema_word_for_word(name):
-    assert MINE[name]["input_schema"] == APP["tools"][name]["input_schema"]
+    mine = json.loads(json.dumps(MINE[name]["input_schema"]))
+    app = APP["tools"][name]["input_schema"]
+    for arg in AHEAD_OF_APP.get(name, ()):
+        assert arg not in app.get("properties", {}), (
+            f"the app's {name} now takes {arg}: drop it from AHEAD_OF_APP")
+        mine["properties"].pop(arg, None)
+    assert mine == app
 
 
 def test_the_markups_schema_follows_the_toolkit():

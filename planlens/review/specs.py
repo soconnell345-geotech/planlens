@@ -216,7 +216,8 @@ _ARGS: Dict[str, List[Tuple[str, str, Any]]] = {
                           ("markups", "opt_list", None),
                           ("output_path", "str", ""),
                           ("append", "bool", True), ("check", "bool", True),
-                          ("remove", "opt_list", None)],
+                          ("remove", "opt_list", None),
+                          ("frames", "any", None)],
     "sheet_index": [("handle", "str", _REQUIRED), ("offset", "int", 0)],
     "check_cross_references": [("handle", "str", _REQUIRED),
                                ("pages", "any", None),
@@ -372,6 +373,13 @@ def _shown(name: str) -> Dict[str, Dict[str, Any]]:
         item = annotate_markups_schema()
         if item is not None:
             shown["markups"] = item
+        # frames as the toolkit describes it (BACKLOG PL-50): the model
+        # needs its shape, which a bare argument would not show
+        spec = _toolkit_spec(name) or {}
+        frames = ((spec.get("parameters") or {}).get("properties")
+                  or {}).get("frames")
+        if isinstance(frames, dict):
+            shown["frames"] = copy.deepcopy(frames)
         return shown
     if name == "search_document":
         return {"min_score": {"type": "integer", "default": 80}}

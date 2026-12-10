@@ -360,6 +360,6 @@ def test_markups_are_shown_with_the_toolkits_own_fields():
     props = specs.input_schema("annotate_document", "")["properties"]
     assert props["remove"]["items"] == {"type": "string"}
     assert set(props) == {"handle", "markups", "output_path", "append",
-                          "check", "remove"}
+                          "check", "remove", "frames"}
     full = json.dumps(specs.host_specs("openai"))
     assert "$ref" not in full and "$defs" not in full
