@@ -360,6 +360,35 @@ def test_markups_are_shown_with_the_toolkits_own_fields():
     props = specs.input_schema("annotate_document", "")["properties"]
     assert props["remove"]["items"] == {"type": "string"}
     assert set(props) == {"handle", "markups", "output_path", "append",
-                          "check", "remove", "frames", "preview"}
+                          "check", "remove"}
     full = json.dumps(specs.host_specs("openai"))
     assert "$ref" not in full and "$defs" not in full
+
+
+def test_plan_markups_are_shown_only_to_a_host_that_asks():
+    """0.19.1: in 0.19.0 the plan kinds went to every host and made each
+    call's schema half as large again; now a host sees them only with
+    toolkit_options plan_marks."""
+    plain = specs.input_schema("annotate_document", "")
+    kind = plain["properties"]["markups"]["items"]["properties"]["kind"]
+    assert "symbol" not in (kind.get("enum") or [])
+    assert "frames" not in plain["properties"]
+    assert "MEASUREMENTS" not in specs.tool_description("annotate_document")
+    assert "frames" not in specs.host_arg_names("annotate_document")
+    asked = specs.input_schema("annotate_document", "", plan_marks=True)
+    assert {"frames", "preview"} <= set(asked["properties"])
+    kind = asked["properties"]["markups"]["items"]["properties"]["kind"]
+    assert {"symbol", "dimension", "area"} <= set(kind.get("enum") or [])
+    assert "MEASUREMENTS" in specs.tool_description("annotate_document",
+                                                    plan_marks=True)
+    assert specs.host_arg_names("annotate_document", plan_marks=True)[
+        -2:] == ["frames", "preview"]
+
+
+def test_the_plan_markup_text_names_no_one_trade():
+    """It is shown on any AEC review page, so its examples are general."""
+    import re
+    from planlens.tools.specs import PLAN_MARK_ANNOTATE_SPEC
+    text = json.dumps(PLAN_MARK_ANNOTATE_SPEC)
+    assert not re.search(r"\b(?:borings?|test[- ]pits?|CPT|SPT|soils?|"
+                         r"groundwater|DIGGS|strat(?:um|a))\b", text, re.I)

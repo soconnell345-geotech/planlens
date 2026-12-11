@@ -49,7 +49,8 @@ def test_plan_marks_and_a_frame_go_through_the_host(tmp_path):
     look = CountingLook()
     review.configure(review.ReviewHost(
         look=look, working_folder=lambda: str(tmp_path),
-        signer="Test Reviewer (AI draft)"))
+        signer="Test Reviewer (AI draft)",
+        toolkit_options={"plan_marks": True}))
     att = {"plan.pdf": _plan()}
     opened = json.loads(review.call("open_document", {"source": "plan.pdf"},
                                     attachments=att))
@@ -94,7 +95,8 @@ def test_plan_marks_on_an_image_are_refused(tmp_path):
     Image.new("RGB", (400, 300), "white").save(buf, format="PNG")
     review.configure(review.ReviewHost(
         look=CountingLook(), working_folder=lambda: str(tmp_path),
-        signer="Test Reviewer (AI draft)"))
+        signer="Test Reviewer (AI draft)",
+        toolkit_options={"plan_marks": True}))
     att = {"photo.png": buf.getvalue()}
     opened = json.loads(review.call("open_document", {"source": "photo.png"},
                                     attachments=att))
@@ -105,3 +107,18 @@ def test_plan_marks_on_an_image_are_refused(tmp_path):
         "markups": [{"kind": "symbol", "page": 0, "comment": "x",
                      "point": [10, 10]}]}, attachments=att))
     assert "error" in marked and "image" in marked["error"]
+
+
+def test_only_a_host_that_asks_is_shown_the_plan_markups(tmp_path):
+    from planlens.review import tools as rtools
+    review.configure(review.ReviewHost(working_folder=lambda: str(tmp_path)))
+    (spec,) = [s for s in rtools.specs() if s["name"] == "annotate_document"]
+    assert "frames" not in spec["input_schema"]["properties"]
+    refused = json.loads(review.call("annotate_document", {
+        "handle": "h", "markups": [], "frames": []}))
+    assert "takes no argument" in refused["error"]
+    review.configure(review.ReviewHost(
+        working_folder=lambda: str(tmp_path),
+        toolkit_options={"plan_marks": True}))
+    (spec,) = [s for s in rtools.specs() if s["name"] == "annotate_document"]
+    assert {"frames", "preview"} <= set(spec["input_schema"]["properties"])

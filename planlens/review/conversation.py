@@ -116,6 +116,15 @@ def _asked_for_sheet_tools(host) -> bool:
                 .get("sheet_tools"))
 
 
+def _asked_for_plan_marks(host) -> bool:
+    """Whether ``host`` asked for the plan markups
+    (``toolkit_options={"plan_marks": True}``; BACKLOG PL-50): only then is
+    ``annotate_document`` shown with them, and with ``frames`` and
+    ``preview``."""
+    return bool((getattr(host, "toolkit_options", None) or {})
+                .get("plan_marks"))
+
+
 def _asked_for_plan_tools(host) -> bool:
     """Whether ``host`` asked for the plan tools
     (``toolkit_options={"plan_tools": True}``; BACKLOG PL-27)."""

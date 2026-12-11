@@ -503,7 +503,8 @@ class ReviewToolkit:
                  dxf_plots: Any = False,
                  column_warning: Any = False,
                  continued_tables: Any = False,
-                 captions_on_every_page: Any = False):
+                 captions_on_every_page: Any = False,
+                 plan_marks: bool = False):
         from planlens.document.budget import resolve_budget
         if max_chars < 1000:
             raise ValueError("max_chars below 1000 cannot hold a useful result")
@@ -524,6 +525,10 @@ class ReviewToolkit:
         self.sheet_tools = bool(sheet_tools)
         #: Whether the drawing tools are offered (:data:`DRAWING_TOOLS`).
         self.drawing_tools = bool(drawing_tools)
+        #: Whether annotate_document is shown with the plan markups
+        #: (:data:`planlens.tools.specs.PLAN_MARK_ANNOTATE_SPEC`); they are
+        #: written either way.
+        self.plan_marks = bool(plan_marks)
         #: Whether a DXF opens as a PDF plot of its model space.
         self.dxf_plots = (dxf_plots if callable(dxf_plots)
                           else bool(dxf_plots))
@@ -590,6 +595,9 @@ class ReviewToolkit:
         for spec in self._all_specs():
             if not self._offered(spec["name"]):
                 continue
+            if self.plan_marks and spec["name"] == "annotate_document":
+                from planlens.tools.specs import PLAN_MARK_ANNOTATE_SPEC
+                spec = PLAN_MARK_ANNOTATE_SPEC
             if self.sheet_tools:
                 spec = with_sheet_args(spec)
             if style == "anthropic":

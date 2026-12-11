@@ -64,6 +64,12 @@ def _plan_tools(host) -> bool:
     return _conv._asked_for_plan_tools(host)
 
 
+def _plan_marks(host) -> bool:
+    """Whether ``host`` asked for the plan markups
+    (``toolkit_options={"plan_marks": True}``; BACKLOG PL-50)."""
+    return _conv._asked_for_plan_marks(host)
+
+
 def _drawing_tools(host) -> bool:
     """Whether ``host`` asked for the drawing tools
     (``toolkit_options={"drawing_tools": True}``; BACKLOG DR-44)."""
@@ -88,7 +94,8 @@ def specs(style: str = "plain", host=None):
     return _specs.host_specs(style, look=host.look is not None,
                              sheet_tools=_sheet_tools(host),
                              plan_tools=_plan_tools(host),
-                             drawing_tools=_drawing_tools(host))
+                             drawing_tools=_drawing_tools(host),
+                             plan_marks=_plan_marks(host))
 
 
 def _json_with(raw: str, **keys: Any) -> str:
@@ -184,7 +191,8 @@ def call(name: str, arguments: Optional[Dict[str, Any]] = None,
             return call(name, arguments, attachments, max_chars)
     a = dict(arguments or {})
     unknown = sorted(set(a) - set(_specs.host_arg_names(
-        name, sheet_tools=_sheet_tools(_host()))))
+        name, sheet_tools=_sheet_tools(_host()),
+        plan_marks=_plan_marks(_host()))))
     if name not in tool_names():
         return json.dumps({"error": f"unknown tool '{name}'",
                            "hint": f"available tools: {list(tool_names())}"})

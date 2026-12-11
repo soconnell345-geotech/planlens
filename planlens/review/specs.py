@@ -216,9 +216,7 @@ _ARGS: Dict[str, List[Tuple[str, str, Any]]] = {
                           ("markups", "opt_list", None),
                           ("output_path", "str", ""),
                           ("append", "bool", True), ("check", "bool", True),
-                          ("remove", "opt_list", None),
-                          ("frames", "any", None),
-                          ("preview", "bool", False)],
+                          ("remove", "opt_list", None)],
     "sheet_index": [("handle", "str", _REQUIRED), ("offset", "int", 0)],
     "check_cross_references": [("handle", "str", _REQUIRED),
                                ("pages", "any", None),
@@ -315,9 +313,21 @@ DESCRIBED_MARKUP_FIELDS = ("kind", "bbox", "points_at", "min_score",
                            "pdf_page")
 
 
-def _toolkit_spec(name: str) -> Optional[Dict[str, Any]]:
-    """The installed toolkit's spec for ``name``, or ``None``."""
+#: The arguments a host that asked for the plan markups is also shown
+#: (``toolkit_options={"plan_marks": True}``; BACKLOG PL-50, PL-51).
+PLAN_MARK_ARGS: Dict[str, List[Tuple[str, str, Any]]] = {
+    "annotate_document": [("frames", "any", None),
+                          ("preview", "bool", False)]}
+
+
+def _toolkit_spec(name: str, plan_marks: bool = False
+                  ) -> Optional[Dict[str, Any]]:
+    """The installed toolkit's spec for ``name``, or ``None``; for a host
+    that asked for the plan markups, ``annotate_document``'s with them."""
     from planlens.tools import specs as toolkit_specs
+    if plan_marks and name == "annotate_document" and hasattr(
+            toolkit_specs, "PLAN_MARK_ANNOTATE_SPEC"):
+        return toolkit_specs.PLAN_MARK_ANNOTATE_SPEC
     for spec in list(toolkit_specs.TOOL_SPECS) + list(
             getattr(toolkit_specs, "SHEET_TOOL_SPECS", ())) + list(
             getattr(toolkit_specs, "DRAWING_TOOL_SPECS", ())):
@@ -326,7 +336,8 @@ def _toolkit_spec(name: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def annotate_markups_schema() -> Optional[Dict[str, Any]]:
+def annotate_markups_schema(plan_marks: bool = False
+                            ) -> Optional[Dict[str, Any]]:
     """``annotate_document``'s ``markups`` as the model is shown it: the
     toolkit's own item schema (its fields, kinds and words, read off its
     spec rather than copied here, so it cannot drift), with ``pdf_page``,
@@ -338,7 +349,7 @@ def annotate_markups_schema() -> Optional[Dict[str, Any]]:
     tool's own check takes any list, so the names the toolkit forgives
     (``color``/``colour`` dropped with a note, ``box``/``page_bbox`` read
     as ``bbox``, a nested ``anchor``, a kind's other name) still reach it."""
-    spec = _toolkit_spec("annotate_document") or {}
+    spec = _toolkit_spec("annotate_document", plan_marks) or {}
     schema = spec.get("parameters") or spec.get("input_schema") or {}
     prop = (schema.get("properties") or {}).get("markups")
     items = prop.get("items") if isinstance(prop, dict) else None
@@ -361,7 +372,8 @@ def annotate_markups_schema() -> Optional[Dict[str, Any]]:
     return out
 
 
-def _shown(name: str) -> Dict[str, Dict[str, Any]]:
+def _shown(name: str, plan_marks: bool = False
+           ) -> Dict[str, Dict[str, Any]]:
     """Arguments shown to the model with a schema of their own rather than
     the one their declared type gives: ``annotate_document``'s ``markups``
     with the toolkit's markup fields and ``remove`` as strings;
@@ -371,16 +383,17 @@ def _shown(name: str) -> Dict[str, Dict[str, Any]]:
     shows them (:data:`PLAN_SHOWN_FROM_TOOLKIT`)."""
     if name == "annotate_document":
         shown = {"remove": {"type": "array", "items": {"type": "string"}}}
-        item = annotate_markups_schema()
+        item = annotate_markups_schema(plan_marks)
         if item is not None:
             shown["markups"] = item
-        # frames as the toolkit describes it (BACKLOG PL-50): the model
-        # needs its shape, which a bare argument would not show
-        spec = _toolkit_spec(name) or {}
-        props = (spec.get("parameters") or {}).get("properties") or {}
-        for arg in ("frames", "preview"):        # and preview (PL-51)
-            if isinstance(props.get(arg), dict):
-                shown[arg] = copy.deepcopy(props[arg])
+        if plan_marks:
+            # frames as the toolkit describes it (BACKLOG PL-50): the model
+            # needs its shape, which a bare argument would not show
+            spec = _toolkit_spec(name, True) or {}
+            props = (spec.get("parameters") or {}).get("properties") or {}
+            for arg, _form, _default in PLAN_MARK_ARGS[name]:
+                if isinstance(props.get(arg), dict):
+                    shown[arg] = copy.deepcopy(props[arg])
         return shown
     if name == "search_document":
         return {"min_score": {"type": "integer", "default": 80}}
@@ -434,23 +447,28 @@ def sheet_args(name: str, sheet_tools: bool = False
             for arg in ("pages", "page") if arg in takes]
 
 
-def host_arg_names(name: str, sheet_tools: bool = False) -> List[str]:
+def host_arg_names(name: str, sheet_tools: bool = False,
+                   plan_marks: bool = False) -> List[str]:
     """Every argument host tool ``name`` takes: the app's own, then, for a
     host that asked for the sheet tools, its sheet-number arguments
     (:func:`sheet_args`)."""
     return ([arg for arg, _form, _default in _ARGS.get(name, ())]
+            + [arg for arg, _form, _default in
+               (PLAN_MARK_ARGS.get(name, ()) if plan_marks else ())]
             + [arg for arg, _schema in sheet_args(name, sheet_tools)])
 
 
 def input_schema(name: str, description: str,
-                 sheet_tools: bool = False) -> Dict[str, Any]:
+                 sheet_tools: bool = False,
+                 plan_marks: bool = False) -> Dict[str, Any]:
     """The input schema of host tool ``name``, as the app showed it; for a
     host that asked for the sheet tools, with its sheet-number arguments
     after the others (:func:`sheet_args`)."""
-    shown = _shown(name)
+    shown = _shown(name, plan_marks)
     props: Dict[str, Any] = {}
     required = []
-    for arg, form, default in _ARGS[name]:
+    for arg, form, default in (list(_ARGS[name]) + list(
+            PLAN_MARK_ARGS.get(name, ()) if plan_marks else ())):
         if arg in shown:
             field = copy.deepcopy(shown[arg])
             if "default" not in field:
@@ -475,11 +493,11 @@ def input_schema(name: str, description: str,
     return schema
 
 
-def tool_description(name: str) -> str:
+def tool_description(name: str, plan_marks: bool = False) -> str:
     """Host tool ``name``'s model-facing description."""
     if name == "find_like":
         return FIND_LIKE_DESCRIPTION
-    spec = _toolkit_spec(name)
+    spec = _toolkit_spec(name, plan_marks)
     if spec is None:
         raise KeyError(name)
     return spec["description"] + DOCUMENT_TOOL_NOTES.get(name, "")
@@ -505,15 +523,17 @@ def host_tool_names(look: bool = True, sheet_tools: bool = False,
 def host_specs(style: str = "plain", look: bool = True,
                sheet_tools: bool = False,
                plan_tools: bool = False,
-               drawing_tools: bool = False) -> List[Dict[str, Any]]:
+               drawing_tools: bool = False,
+               plan_marks: bool = False) -> List[Dict[str, Any]]:
     """The host tools' specs: ``plain`` (name / description /
     input_schema), ``anthropic`` (the same) or ``openai``
     (``type=function``)."""
     out = []
     for name in host_tool_names(look, sheet_tools, plan_tools,
                                 drawing_tools):
-        desc = tool_description(name)
-        schema = input_schema(name, desc, sheet_tools=sheet_tools)
+        desc = tool_description(name, plan_marks)
+        schema = input_schema(name, desc, sheet_tools=sheet_tools,
+                              plan_marks=plan_marks)
         if style in ("plain", "anthropic"):
             out.append({"name": name, "description": desc,
                         "input_schema": schema})
