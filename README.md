@@ -682,6 +682,12 @@ Apache-2.0/MIT/BSD).
   writing; in `planlens.review` the host's look checks plan markups that
   name a target. The core's wrapper must pass `frames` and `preview` on.
   Nothing that 0.18.1 published was removed or renamed.
+- **0.19.1** — the plan markups are shown only to a host that asks
+  (`ReviewHost(toolkit_options={"plan_marks": True})`, or
+  `ReviewToolkit(plan_marks=True)`): in 0.19.0 they went to every host and
+  made each call's schema half as large again. `annotate_document`'s
+  default specification is 0.18.1's again. Nothing was removed or
+  renamed.
 
 ### Hosts where OpenCV cannot load
 

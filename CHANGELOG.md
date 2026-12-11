@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.19.1 — 2026-12-10
+
+- **The plan markups are shown only to a host that asks (a repair of
+  0.19.0).** 0.19.0 put the plan kinds, the measurements, `frames`,
+  `preview` and their paragraphs into `annotate_document`'s specification
+  for every host. That made the schema each model call carries about half
+  as large again (in the core's binding, 6,976 to 10,240 characters), put
+  geotechnical examples on Document Review's page, and moved the tool
+  surface the apps record, so their CI failed once 0.19.0 reached PyPI.
+  Now `TOOL_SPECS` holds 0.18.1's `annotate_document` word for word, and
+  the plan version is `planlens.tools.specs.PLAN_MARK_ANNOTATE_SPEC`
+  (`annotate_spec(plan_marks=True)`), its examples general. A host asks
+  with `ReviewHost(toolkit_options={"plan_marks": True})` (the review
+  layer then shows the plan kinds, `frames` and `preview`, and takes those
+  two arguments) or `ReviewToolkit(plan_marks=True)`. The toolkit writes
+  the plan kinds either way. **For the apps:** nothing changes at 0.19.1
+  (the tool surface is 0.16.0's again); to offer plan markups, the core
+  puts `plan_marks` in its host's `toolkit_options` and passes `frames`
+  and `preview` on.
+
 ## 0.19.0 — 2026-12-09
 
 - **Plan markups, and placing marks by survey coordinates (app BACKLOG
