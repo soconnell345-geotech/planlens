@@ -180,6 +180,37 @@ def _labelled_in_texts(texts: Sequence[str]) -> Optional[str]:
     return None
 
 
+#: Mojibake: UTF-8 read as Windows-1252 ("Ã©" for "é", "â€™" for "’"), the
+#: mark of a text layer written in the wrong encoding.
+_MOJIBAKE = re.compile(
+    "[\u00c2\u00c3\u00e2][\u0080-\u00bf\u20ac\u201a\u0192\u201e"
+    "\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d\u2018"
+    "\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a"
+    "\u0153\u017e\u0178]+")
+#: Characters no printed page means: the replacement character, an inverted
+#: question mark not opening a Spanish question, a private-use character, a
+#: control character.
+_JUNK = re.compile("\ufffd|\u00bf(?![A-Za-z\u00c0-\u024f])|"
+                   "[\ue000-\uf8ff]|[\x00-\x08\x0b\x0c\x0e-\x1f]")
+#: A page whose text layer is this garbled, with at least
+#: :data:`MIN_GARBLED_CHARS` such characters, is read off its picture.
+MAX_GARBLED_FRACTION = 0.3
+MIN_GARBLED_CHARS = 40
+
+
+def garbled(text: str) -> Tuple[float, int]:
+    """``(fraction, count)`` of ``text``'s non-space characters that are
+    mojibake or junk (:data:`_MOJIBAKE`, :data:`_JUNK`): a text layer that
+    is there and does not say what the page says (audit 2026-11-18, app
+    BACKLOG PL-46 (6))."""
+    chars = sum(1 for c in text if not c.isspace())
+    if not chars:
+        return 0.0, 0
+    bad = (sum(len(m.group()) for m in _MOJIBAKE.finditer(text))
+           + len(_JUNK.findall(text)))
+    return min(1.0, bad / chars), bad
+
+
 def bare_page_number(texts: Sequence[str], is_sheet: bool = False
                      ) -> Optional[int]:
     """A page number printed alone in the header or footer band (``texts``,

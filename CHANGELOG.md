@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A garbled text layer is no longer handed on as text (app BACKLOG
+  PL-46 (6)).** A page whose text layer is mostly mojibake (UTF-8 read as
+  Windows-1252, "Ã¢â‚¬ ¿¿¿") mapped every glyph, so only its few U+FFFD
+  characters were flagged and the rest reached the agent as the page's
+  words. Where 30 % or more of a page's characters, and at least 40, are
+  mojibake or junk, the page is `text_unreliable` and `needs_ocr` (read off
+  its picture, as a page of unmapped characters is), with `text_garbled`
+  giving the share. Spanish ("¿Qué…") and a stray mis-encoded apostrophe
+  stay text; no page of 15 real documents read locally (3,998 pages, two
+  in Spanish) is flagged.
+
 - **A number written with or without its grouping commas is found either
   way (app BACKLOG PL-46 (4)).** An exact search for "1250 kips" missed a
   page that prints "1,250 kips", and the other way round. Search folds a

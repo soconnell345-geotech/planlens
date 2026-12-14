@@ -50,6 +50,7 @@ from planlens.document.search_text import find_spans, fold, readings
 from planlens.document.structure import (
     BAND_MAX_CHARS, TEXT_DUP_MIN_WORDS, band_texts, body_word_count,
     bare_page_number, band_page_number, content_hash, divider_title,
+    garbled, MAX_GARBLED_FRACTION, MIN_GARBLED_CHARS,
     markup_divider_title, printed_numbers, segments,
 )
 from planlens.document.tables import extract_tables
@@ -465,6 +466,15 @@ class Document:
             # what `pages_needing_ocr` and the advice already read.
             evidence["text_unreliable"] = True
             evidence["needs_ocr"] = True
+        if text_reliable and n_chars:
+            # A layer of mojibake ("Ã¢â‚¬ ¿¿¿") maps every glyph and still
+            # says nothing the page says: the same problem (PL-46 (6)).
+            frac, bad = garbled("\n".join(ln.text for ln in lines))
+            if bad >= MIN_GARBLED_CHARS and frac >= MAX_GARBLED_FRACTION:
+                text_reliable = False
+                evidence["text_garbled"] = round(frac, 2)
+                evidence["text_unreliable"] = True
+                evidence["needs_ocr"] = True
         if src_name != SOURCE_PDF_TEXT:
             evidence["text_source"] = src_name
         width, height = page.rect.width, page.rect.height
