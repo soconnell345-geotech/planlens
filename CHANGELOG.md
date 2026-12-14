@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.1 — 2026-12-14
 
 - **A regular expression that names a grouping comma finds it again
   (a review of 0.20.0's PL-46 (4)).** 0.20.0 folded the comma in "1,250"

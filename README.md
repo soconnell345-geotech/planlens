@@ -698,6 +698,11 @@ Apache-2.0/MIT/BSD).
   searched; a garbled text layer is read off the picture; a sheet number
   in lower case or with a space is indexed. No tool specification moves;
   nothing was removed or renamed.
+- **0.20.1** — a review of 0.20.0: a regular expression that names a
+  grouping comma ("1,250") finds it again; an email's attachments never
+  write over a file already in the folder, only what the tools read is
+  saved (at most 50), and a damaged `.msg` says so. No tool specification
+  moves; nothing was removed or renamed.
 
 ### Hosts where OpenCV cannot load
 
