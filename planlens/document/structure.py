@@ -43,6 +43,9 @@ BAND_FRACTION = 0.08
 BAND_MAX_CHARS = 120
 
 _PAGE_OF = re.compile(r"\bpage\s+(\d{1,4})(?:\s+of\s+(\d{1,4}))?\b", re.I)
+#: A page number printed alone in the header or footer ("7", "- 7 -"), the
+#: way most reports number their pages; up to 999, so a year is not one.
+_BARE_PAGE = re.compile(r"\s*(?:-\s*)?([1-9]\d{0,2})(?:\s*-)?\s*")
 _SHEET_OF = re.compile(r"\bsheet\s+(\d{1,3})\s+of\s+(\d{1,3})\b", re.I)
 #: A sheet number straight after a bare SHEET / SHT / DWG at the start of a
 #: line ("SHEET A-101"): the one form the old reading took that the sheet
@@ -175,6 +178,36 @@ def _labelled_in_texts(texts: Sequence[str]) -> Optional[str]:
             if WHOLE_SHEET_NUMBER.match(nxt):
                 return nxt
     return None
+
+
+def bare_page_number(texts: Sequence[str], is_sheet: bool = False
+                     ) -> Optional[int]:
+    """A page number printed alone in the header or footer band (``texts``,
+    one string a line): "7", "- 7 -". ``None`` where the band has a "Page N"
+    (read by :func:`printed_numbers`), on a drawing sheet, in a band that
+    says SHEET (a sheet count: "SHEET", "3", "OF 24"), or where no line is a
+    number alone.
+
+    A number alone can be anything (a section number, a figure's), so it is
+    the page's number only where a neighbouring page prints the number that
+    follows from it (:func:`band_page_number` there): the caller checks
+    that (BACKLOG PL-46 (1), the audit of 2026-11-18)."""
+    joined = " ".join(texts)
+    if is_sheet or "sheet" in joined.lower() or _PAGE_OF.search(joined):
+        return None
+    return next((int(m.group(1)) for t in texts
+                 for m in [_BARE_PAGE.fullmatch(t or "")] if m), None)
+
+
+def band_page_number(texts: Sequence[str], is_sheet: bool = False
+                     ) -> Optional[int]:
+    """The number a page prints in its header or footer band: its "Page N",
+    else a number alone (:func:`bare_page_number`); a neighbour's, to
+    confirm a page's own number alone."""
+    m = _PAGE_OF.search(" ".join(texts))
+    if m is not None:
+        return int(m.group(1))
+    return bare_page_number(texts, is_sheet)
 
 
 def printed_numbers(texts: Sequence[str], lines: Optional[Sequence[TextLine]]

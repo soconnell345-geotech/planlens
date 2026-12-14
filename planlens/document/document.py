@@ -49,8 +49,8 @@ from planlens.document.scale import page_viewports
 from planlens.document.search_text import find_spans, fold, readings
 from planlens.document.structure import (
     BAND_MAX_CHARS, TEXT_DUP_MIN_WORDS, band_texts, body_word_count,
-    content_hash, divider_title, markup_divider_title, printed_numbers,
-    segments,
+    bare_page_number, band_page_number, content_hash, divider_title,
+    markup_divider_title, printed_numbers, segments,
 )
 from planlens.document.tables import extract_tables
 
@@ -319,6 +319,7 @@ class Document:
         self._text: Dict[int, tuple] = {}
         self._annots: Dict[int, tuple] = {}
         self._summaries: Dict[int, PageSummary] = {}
+        self._band_numbers: Dict[int, Optional[int]] = {}
         self._pages: Dict[tuple, PageContent] = {}
         #: Text content hash -> the pages whose words may name a repeat
         #: (enough words of their own), in the order they were read.
@@ -424,6 +425,18 @@ class Document:
         return self._annots[index]
 
     # -- page map -----------------------------------------------------------
+    def _band_page_number(self, index: int) -> Optional[int]:
+        """The number page ``index`` prints in its header or footer band
+        (:func:`planlens.document.structure.band_page_number`), read once."""
+        if index not in self._band_numbers:
+            from planlens.document.sheets import SHEET_MIN_AREA
+            lines = self._page_text(index)[0]
+            rect = self._doc[index].rect
+            top, bottom = band_texts(lines, rect.height)
+            self._band_numbers[index] = band_page_number(
+                top + bottom, rect.width * rect.height >= SHEET_MIN_AREA)
+        return self._band_numbers[index]
+
     def summary(self, index: int) -> PageSummary:
         if index in self._summaries:
             return self._summaries[index]
@@ -462,10 +475,21 @@ class Document:
         # The sheet number is read in the title-block bands, by the sheet
         # index's rules for one sheet; a sheet count is kept apart (PL-37).
         from planlens.document.sheets import SHEET_MIN_AREA
-        numbers = printed_numbers(
-            top + bottom, lines, width, height,
-            is_sheet=(kind == "drawing_sheet"
-                      or width * height >= SHEET_MIN_AREA))
+        is_sheet = (kind == "drawing_sheet"
+                    or width * height >= SHEET_MIN_AREA)
+        numbers = printed_numbers(top + bottom, lines, width, height,
+                                  is_sheet=is_sheet)
+        if numbers.get("printed_page") is None:
+            # A number alone in the band ("3", "- 3 -"), the commonest way a
+            # report numbers its pages, counts where a neighbouring page
+            # prints the number that follows from it (PL-46 (1)).
+            own = bare_page_number(top + bottom, is_sheet)
+            if own is not None and any(
+                    0 <= index + d < self.n_pages
+                    and self._band_page_number(index + d) == own + d
+                    for d in (-1, 1)):
+                numbers["printed_page"] = own
+                evidence["printed_page_alone"] = True
         if evidence.get("text_unreliable"):
             # a text layer that is there and wrong gives no sheet number
             # (the sheet index refuses such pages too)

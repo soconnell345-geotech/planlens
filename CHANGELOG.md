@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **A page number printed alone in a report's footer is its printed page
+  (app BACKLOG PL-46 (1)).** Only "Page N" was read, so a report numbered
+  "3" or "- 3 -" at its foot, the commonest form, had no `printed_page` and
+  no segment `printed_pages`, and the agent could cite only the counted
+  page. A whole number up to 999 alone in the header or footer band now
+  counts where a neighbouring page prints the number that follows from it
+  (a lone "7" between unnumbered pages does not), never on a drawing sheet
+  or in a band that says SHEET; such a page's evidence says
+  `printed_page_alone`. On 13 real documents read locally (7 public
+  reports, 6 published manuals), three are numbered this way: 593 pages
+  gained a printed page, each document at one offset, none out of step
+  with its neighbours. No tool specification moves.
+
 ## 0.19.1 — 2026-12-10
 
 - **The plan markups are shown only to a host that asks (a repair of
