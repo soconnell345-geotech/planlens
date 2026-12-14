@@ -1023,7 +1023,8 @@ class Document:
             groups, markups = self._search_groups(index)
             for group in groups:
                 text, spans = self._join_group(group)
-                forms = readings(text, [b for _a, b, _ln in spans[:-1]])
+                forms = readings(text, [b for _a, b, _ln in spans[:-1]],
+                                 digit_groups=not regex)
                 for start, end in find_spans(rx, forms):
                     if len(hits) >= max_hits:
                         truncated = True
@@ -1040,7 +1041,7 @@ class Document:
                 for mk in markups:
                     hay = " | ".join(x for x in (mk.text, mk.author,
                                                  mk.subject) if x)
-                    form = fold(hay)
+                    form = fold(hay, digit_groups=not regex)
                     m = rx.search(form.text)
                     if not m:
                         continue

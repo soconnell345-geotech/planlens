@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A regular expression that names a grouping comma finds it again
+  (a review of 0.20.0's PL-46 (4)).** 0.20.0 folded the comma in "1,250"
+  out of the page text for every search, and a regular expression is
+  matched as written, so `regex=true` with "1,250" or `\d,\d{3}` found
+  nothing. The comma is now left out only for a plain search.
+
 - **Email attachments are saved with more care (PL-52, a review of
   0.20.0).** A file already in the working folder under an attachment's
   name was written over; now the attachment takes the next free name

@@ -154,6 +154,11 @@ def test_a_search_finds_a_number_written_either_way():
         assert hit["match"] == "1,250 kips"
         (hit,) = d.search("3,400 kN")["hits"]
         assert hit["match"] == "3400 kN"
+        # a regular expression is matched as written: one that names the
+        # comma still finds it
+        (hit,) = d.search(r"\d,\d{3} kips", regex=True)["hits"]
+        assert hit["match"] == "1,250 kips"
+        assert d.search("1250 kips", regex=True)["n_hits"] == 0
     finally:
         d.close()
 

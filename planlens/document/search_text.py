@@ -73,10 +73,14 @@ class Folded(NamedTuple):
                       [at[i] for i in keep] + [at[len(self.text)]])
 
 
-def fold(text: str) -> Folded:
+def fold(text: str, digit_groups: bool = True) -> Folded:
     """``text`` folded for matching (see the module), a comma that groups
-    digits in threes left out (:data:`_DIGIT_GROUP`)."""
+    digits in threes left out (:data:`_DIGIT_GROUP`) unless
+    ``digit_groups`` is false: a regular expression is matched as written,
+    and one that names the comma ("1,250", ``\\d,\\d{3}``) must find it."""
     folded = _fold_characters(text)
+    if not digit_groups:
+        return folded
     drops = [m.start() for m in _DIGIT_GROUP.finditer(folded.text)]
     if not drops:
         return folded
@@ -115,7 +119,8 @@ def _fold_characters(text: str) -> Folded:
     return Folded("".join(out), at)
 
 
-def readings(text: str, line_ends: Sequence[int]) -> List[Folded]:
+def readings(text: str, line_ends: Sequence[int],
+             digit_groups: bool = True) -> List[Folded]:
     """The ways ``text`` (lines joined by one character each) is read for
     matching. ``line_ends`` are the indices of the joining characters.
 
@@ -124,7 +129,7 @@ def readings(text: str, line_ends: Sequence[int]) -> List[Folded]:
     each such break closed up ("load-bearing"), and, where letters meet
     across it, with the hyphen gone as well ("foundation").
     """
-    base = fold(text)
+    base = fold(text, digit_groups)
     gaps: set = set()         # the white space round each such break
     hyphens: set = set()      # the hyphens of those between two letters
     for end in line_ends:
