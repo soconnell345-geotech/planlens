@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0 — 2026-12-14
 
 - **A chapter, appendix or roman page number is held (app BACKLOG PL-46
   (2)).** A page that prints "5-12", "A-3" or "iv" alone in its header or

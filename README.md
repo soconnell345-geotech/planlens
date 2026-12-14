@@ -571,6 +571,7 @@ by a fixture so it cannot move silently):
 pip install planlens         # everything below except OCR and MCP (OpenCV and rapidfuzz included)
 pip install "planlens[ocr]"  # + optical text for stroked/scanned sheets
 pip install "planlens[mcp]"  # + the Model Context Protocol server
+pip install "planlens[email]"  # + Outlook .msg files (a .eml needs nothing)
 ```
 
 The plain install carries the whole reading path: DXF and vector-PDF
@@ -688,6 +689,15 @@ Apache-2.0/MIT/BSD).
   made each call's schema half as large again. `annotate_document`'s
   default specification is 0.18.1's again. Nothing was removed or
   renamed.
+- **0.20.0** — email files: in `planlens.review`, `open_document` reads a
+  `.eml` or an Outlook `.msg` as text and saves each attachment beside it
+  as a document of its own (`planlens.document.email_file`; a `.msg`
+  needs `planlens[email]`). A page number printed alone in a footer, and
+  a chapter, appendix or roman one (`printed_label`), is read where the
+  pages run in sequence; "1250" finds "1,250"; a cover of a few words is
+  searched; a garbled text layer is read off the picture; a sheet number
+  in lower case or with a space is indexed. No tool specification moves;
+  nothing was removed or renamed.
 
 ### Hosts where OpenCV cannot load
 
