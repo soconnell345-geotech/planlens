@@ -101,6 +101,10 @@ ocr = ["rapidocr-onnxruntime>=1.2,<1.3"]  # <1.3: the OCR corner-role-shift corr
 # ceiling would break on v3 the way an unbounded OpenCV once did. Raising it
 # is a deliberate release: read the migration guide, then run the MCP tests.
 mcp = ["mcp>=2,<3"]
+# Outlook .msg files (planlens.document.email_file, BACKLOG PL-52): olefile
+# reads the Microsoft compound file they are. Pure Python, BSD licence, no
+# compiled parts. A .eml needs nothing; without this a .msg says so.
+email = ["olefile>=0.46"]
 
 [project.scripts]
 # `planlens-mcp` is the same entry point as `python -m planlens.mcp_server`;

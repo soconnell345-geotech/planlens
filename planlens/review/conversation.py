@@ -852,6 +852,9 @@ def with_viewer_pages(result: str, limit: Optional[int] = None) -> str:
 OFFICE_DOCUMENT_EXTENSIONS = (".docx", ".xlsx", ".xlsm", ".doc", ".xls")
 #: CAD drawings read as data.
 CAD_DOCUMENT_EXTENSIONS = (".dxf",)
+#: Email messages, read as text; their attachments are saved beside them,
+#: each a document of its own (BACKLOG PL-52).
+EMAIL_DOCUMENT_EXTENSIONS = (".eml", ".msg")
 #: Tools that work on such a file (the rest need pages).
 SIDE_READ_TOOLS = ("open_document", "read_document", "search_document")
 #: Files read this way kept in memory (by path, mtime and size).
@@ -868,6 +871,8 @@ def side_kind(name: Any) -> Optional[str]:
         return "office"
     if ext in CAD_DOCUMENT_EXTENSIONS:
         return "cad"
+    if ext in EMAIL_DOCUMENT_EXTENSIONS:
+        return "email"
     return None
 
 
@@ -1240,6 +1245,108 @@ def _read_office(path: str, name: str) -> Dict[str, Any]:
     return {"lines": str(markdown or "").splitlines(), "header": header}
 
 
+def _size_text(n: int) -> str:
+    return (f"{n / 1048576:.1f} MB" if n >= 1048576
+            else f"{max(1, round(n / 1024))} KB")
+
+
+def _save_attachments(mail, name: str) -> list:
+    """Each attachment of ``mail`` saved as "<email name> - <attachment
+    name>" in the working folder (a temporary folder with none), with the
+    ``source`` that opens it: its name where the host finds it by name,
+    else its path. A file already there with the same bytes is kept."""
+    out: list = []
+    if not mail.attachments:
+        return out
+    host = _host()
+    try:
+        folder = host.folder()
+    except Exception:  # noqa: BLE001 - no folder: a temporary one
+        folder = None
+    if not folder:
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="planlens_mail_")
+    stem = os.path.splitext(os.path.basename(name))[0][:60].strip() or "email"
+    used: set = set()
+    for a in mail.attachments:
+        fname = f"{stem} - {a.name}"
+        base, ext = os.path.splitext(fname)
+        k = 2
+        while fname.lower() in used:
+            fname, k = f"{base} ({k}){ext}", k + 1
+        used.add(fname.lower())
+        path = os.path.join(folder, fname)
+        row: Dict[str, Any] = {"name": a.name, "size": a.size,
+                               "content_type": a.content_type}
+        try:
+            same = False
+            if os.path.isfile(path) and os.path.getsize(path) == a.size:
+                with open(path, "rb") as fh:
+                    same = fh.read() == a.data
+            if not same:
+                with open(path, "wb") as fh:
+                    fh.write(a.data)
+        except OSError as exc:
+            row["not_saved"] = type(exc).__name__
+            out.append(row)
+            continue
+        try:
+            found = host.resolve(fname)
+            by_name = (isinstance(found, str) and os.path.normcase(
+                os.path.abspath(found)) == os.path.normcase(
+                os.path.abspath(path)))
+        except Exception:  # noqa: BLE001 - not found by name: by path
+            by_name = False
+        row["source"] = fname if by_name else path
+        out.append(row)
+    return out
+
+
+def _read_email(path: str, name: str) -> Dict[str, Any]:
+    """An email file as lines of text (who, when, the subject, the
+    attachments and the body) and what it is; its attachments saved beside
+    it (:func:`_save_attachments`). BACKLOG PL-52."""
+    from planlens.document.email_file import EmailReadError, read_email
+    from planlens.tools import ToolError
+    try:
+        mail = read_email(path, name)
+    except EmailReadError as exc:
+        raise ToolError(f"'{name}': {exc}",
+                        hint=exc.hint or "save it as a PDF and open that")
+    saved = _save_attachments(mail, name)
+    header: Dict[str, Any] = {"kind": "email", "read_as": "text"}
+    lines = []
+    for key, label, value in (("from", "From", mail.sender),
+                              ("to", "To", mail.to), ("cc", "Cc", mail.cc),
+                              ("date", "Date", mail.date),
+                              ("subject", "Subject", mail.subject)):
+        if value:
+            header[key] = value
+            lines.append(f"{label}: {value}")
+    if saved:
+        header["attachments"] = saved
+        lines.append(f"Attachments ({len(saved)}):")
+        for a in saved:
+            where = (f": open_document(source='{a['source']}')"
+                     if a.get("source") else ": not saved")
+            lines.append(f"  {a['name']} ({_size_text(a['size'])}, "
+                         f"{a['content_type']}){where}")
+    lines.append("")
+    lines += mail.body.split("\n") if mail.body else ["(no body text)"]
+    notes = list(mail.notes)
+    if mail.body_from == "html":
+        notes.append("The message has only an HTML body, read here as text.")
+    tail = (f" There are no pages here, so the page, markup and vision tools "
+            f"do not apply: read_document(handle='{name}', start_line=N) "
+            f"pages through it and search_document(handle='{name}', "
+            f"pattern=...) finds lines in it.")
+    if any(a.get("source") for a in saved):
+        tail += (" Each attachment was saved beside it and is a document of "
+                 "its own: open_document(source=...) as given.")
+    header["note"] = " ".join(notes + [f"'{name}' read as an email."]) + tail
+    return {"lines": lines, "header": header}
+
+
 def _side_read(source: str) -> Dict[str, Any]:
     """The text of a Word/Excel/DXF ``source`` (cached by path, mtime and
     size). Raises a ``ToolError`` / ``OfficeReadError`` with words fit to
@@ -1257,8 +1364,9 @@ def _side_read(source: str) -> Dict[str, Any]:
                     _SIDE_CACHE.move_to_end(key)
                     return hit
         kind = side_kind(name) or side_kind(path)
-        read = _read_cad(path, name) if kind == "cad" \
-            else _read_office(path, name)
+        read = (_read_cad(path, name) if kind == "cad"
+                else _read_email(path, name) if kind == "email"
+                else _read_office(path, name))
         read["name"] = name
         if not temporary:
             with _SIDE_LOCK:
@@ -1336,6 +1444,7 @@ def _side_document(name: str, arguments: Dict[str, Any],
         return None          # the page tools look at a plot of it (DR-19)
     if name not in SIDE_READ_TOOLS:
         what = ("a DXF drawing, read as CAD data" if kind == "cad"
+                else "an email, read as text" if kind == "email"
                 else "a Word or Excel file, read as Markdown")
         hint = (f"read_document(handle='{shown}') reads it and "
                 f"search_document(handle='{shown}', pattern=...) searches "
@@ -1346,6 +1455,10 @@ def _side_document(name: str, arguments: Dict[str, Any],
                  else
                  " Comments on it go in a document you write (write_docx, "
                  "write_xlsx).")
+        if kind == "email":
+            hint += (" Its attachments are documents of their own: "
+                     "open_document(source=...) as its open_document result "
+                     "names each.")
         return json.dumps({
             "error": f"'{shown}' is {what}: it has no pages here, so "
                      f"{name} does not apply to it.",
@@ -1527,7 +1640,8 @@ __all__ = ["UNCAPPED_BUDGET", "MAX_SPACES", "MAX_REMEMBERED_HANDLES",
            "budget_for_cap", "dispatch_document_tool", "IMAGE_COORDINATES",
            "with_viewer_pages", "VIEWER_PAGES_KEY", "VIEWER_PAGES_LEFT_OUT",
            "OFFICE_DOCUMENT_EXTENSIONS",
-           "CAD_DOCUMENT_EXTENSIONS", "SIDE_READ_TOOLS", "side_kind",
+           "CAD_DOCUMENT_EXTENSIONS", "EMAIL_DOCUMENT_EXTENSIONS",
+           "SIDE_READ_TOOLS", "side_kind",
            "CAD_GEOMETRY_MAX", "CAD_VERTICES_SHOWN", "forget_path",
            "open_document_entry", "document_entry",
            "resolve_document_source", "LOCK_WAIT_MIN_S"]

@@ -53,7 +53,7 @@ jobs:
         # tests of both skipped, so no run had ever exercised them.
         run: |
           pip install --upgrade pip
-          pip install -e ".[mcp]"
+          pip install -e ".[mcp,email]"
           pip install pytest "Pillow>=8"
 
       - name: What is installed

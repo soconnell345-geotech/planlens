@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Email files are read (app BACKLOG PL-52).** `open_document` on a
+  `.eml` (the internet's own format) or an Outlook `.msg` now reads it as
+  text, the way a Word file is read: who sent it, to whom, when, the
+  subject, the attachments and the body (an HTML-only body turned into
+  text); `read_document` and `search_document` work on it, and the page
+  tools say it has no pages. Each attachment is saved beside it as
+  "<email name> - <attachment name>" (in the working folder; a temporary
+  folder with none), and the result names the `source` that opens it, so a
+  PDF attachment is a document of its own with pages, search and markups;
+  an attached `.eml` opens as an email in turn. The reader is
+  `planlens.document.email_file.read_email` for any caller. A `.eml` needs
+  nothing beyond Python; a `.msg` needs `olefile` (the new extra
+  `planlens[email]`: pure Python, BSD licence), and without it says so and
+  suggests a PDF. Not read: a body stored only as RTF (said), an Outlook
+  message attached inside an Outlook message (named), nameless inline
+  pictures. No tool specification moves; the apps' uploaders list the file
+  types they take (the GSE app's is its maintainer's).
+
 - **A page number printed alone in a report's footer is its printed page
   (app BACKLOG PL-46 (1)).** Only "Page N" was read, so a report numbered
   "3" or "- 3 -" at its foot, the commonest form, had no `printed_page` and
