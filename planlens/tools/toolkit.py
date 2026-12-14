@@ -1423,6 +1423,13 @@ class ReviewToolkit:
                    "pass min_score=75")
             out["hint"] = (out["hint"] + " — " + tip if out.get("hint")
                            else tip)
+        if not hits and not regex and len(pattern.split()) >= 3:
+            # each page is searched on its own (PL-46 (3))
+            tip = ("a phrase that runs across a page break is not found, as "
+                   "each page is searched on its own: search for its first "
+                   "or last few words")
+            out["hint"] = (out["hint"] + " — " + tip if out.get("hint")
+                           else tip)
         if res["truncated"]:
             out["max_hits_reached"] = True
         return self._fit_hits(out)

@@ -43,6 +43,12 @@ _HAS_PUNCT = re.compile("[" + "".join(_PUNCT_FOLD) + "]")
 #: outside ASCII (most of which decompose to themselves).
 _TO_FOLD = re.compile(r"\s\s+|[^\S ]|[^\x00-\x7f\s]+")
 
+#: A comma that groups a number's digits in threes ("1,250", "1,250,000"):
+#: folded away on both sides, so "1250 kips" finds "1,250 kips" and the
+#: other way round (audit 2026-11-18, app BACKLOG PL-46 (4)). A space between
+#: digits is left: "1 250" may be two numbers.
+_DIGIT_GROUP = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+
 
 class Folded(NamedTuple):
     """Folded text and, for each of its characters and for its end, the
@@ -68,7 +74,19 @@ class Folded(NamedTuple):
 
 
 def fold(text: str) -> Folded:
-    """``text`` folded for matching (see the module)."""
+    """``text`` folded for matching (see the module), a comma that groups
+    digits in threes left out (:data:`_DIGIT_GROUP`)."""
+    folded = _fold_characters(text)
+    drops = [m.start() for m in _DIGIT_GROUP.finditer(folded.text)]
+    if not drops:
+        return folded
+    at = (folded.at if folded.at is not None
+          else list(range(len(folded.text) + 1)))
+    return Folded(folded.text, at).without({at[i] for i in drops})
+
+
+def _fold_characters(text: str) -> Folded:
+    """``text`` with its characters and white space folded."""
     if unicodedata.is_normalized("NFKD", text) \
             and not _UNFOLDED_SPACE.search(text) \
             and not _HAS_PUNCT.search(text):

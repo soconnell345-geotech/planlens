@@ -127,3 +127,32 @@ def test_a_year_or_a_letter_number_is_not_read_as_one():
         assert [d.summary(i).printed_page for i in range(3)] == [None] * 3
     finally:
         d.close()
+
+
+# -- PL-46 (4): a number's grouping comma -------------------------------------
+
+def test_a_grouping_comma_is_folded_both_ways():
+    assert fold("1,250 kips").text == "1250 kips"
+    assert fold("1,250,000 lb").text == "1250000 lb"
+    assert fold("1,2500 and 3,45 and (2, 100)").text == (
+        "1,2500 and 3,45 and (2, 100)")
+    f = fold("Load 1,250 kips")
+    start = f.text.index("1250 kips")
+    assert f.span(start, start + len("1250 kips")) == (5, 15)
+
+
+def test_a_search_finds_a_number_written_either_way():
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_text((72, 72), "The pile capacity is 1,250 kips at Zorvex.")
+    page.insert_text((72, 100), "The wall load is 3400 kN.")
+    data = pdf.tobytes()
+    pdf.close()
+    d = open_document(data, name="made-up-numbers")
+    try:
+        (hit,) = d.search("1250 kips")["hits"]
+        assert hit["match"] == "1,250 kips"
+        (hit,) = d.search("3,400 kN")["hits"]
+        assert hit["match"] == "3400 kN"
+    finally:
+        d.close()

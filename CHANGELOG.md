@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A number written with or without its grouping commas is found either
+  way (app BACKLOG PL-46 (4)).** An exact search for "1250 kips" missed a
+  page that prints "1,250 kips", and the other way round. Search folds a
+  comma that groups digits in threes away on both sides; a hit still
+  quotes the page as printed. A space between digits is left ("1 250" may
+  be two numbers). **A phrase across a page break (PL-46 (3)):** each page
+  is searched on its own, so such a phrase is not found; an exact search
+  of three words or more that finds nothing now says so in its hint.
+
 - **Email files are read (app BACKLOG PL-52).** `open_document` on a
   `.eml` (the internet's own format) or an Outlook `.msg` now reads it as
   text, the way a Word file is read: who sent it, to whom, when, the
