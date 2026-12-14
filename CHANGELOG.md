@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+- **A sheet that writes a scale per view measures each view at its own
+  scale (app BACKLOG PL-47 (1)).** A detail or section sheet writes a
+  scale in each view's title; `measure` converted every distance with the
+  first scale the sheet writes, so a distance in a 1/2" = 1'-0" detail
+  beside a 1/4" one came out twice its length. Where a sheet writes two or
+  more different scales, each is now tied to the view it labels (a new
+  `planlens.document.views`: the sheet's blocks of ink, the border and the
+  title block left out) and a distance with both ends in one view uses that
+  view's scale, with a `view` entry saying so. A distance in no view, or
+  across two, keeps the old choice and now warns. Where a scale bar or a
+  stored scale agrees with no written scale, nothing changes (the sheet may
+  be re-plotted). On a real structural set read locally, each of its 6
+  sheets that write two scales had views found and tied, checked by eye;
+  views are found in about 0.1 s a sheet.
+- **A scale note in another language is read.** A bare ratio counts as a
+  scale only with the word for scale on its line; the word is now read in
+  Spanish and Portuguese (escala), French (échelle), German (Maßstab),
+  Italian (scala), Danish, Norwegian, Swedish and Polish (skala) and Dutch
+  (schaal), with the short labels drafters write before a ratio ("E= 1:100",
+  "ESC. 1:50", "M 1:100"). The structural set above writes its scales that way: its
+  sheets had no scale at all before.
+- A third written scale on one sheet replaced the second (both had the id
+  `pN.plan.stated2`); each now has its own (`stated3`, ...).
+
 ## 0.20.1 — 2026-12-14
 
 - **A regular expression that names a grouping comma finds it again

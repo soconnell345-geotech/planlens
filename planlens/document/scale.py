@@ -327,7 +327,32 @@ _RE_FEET_INCHES = re.compile(
     r"(?:(" + _NUM + r")\s*" + _INCH + r"?)?", re.I)
 _RE_VALUE_UNIT = re.compile(r"(" + _NUM + r")\s*(" + _UNIT + r")?", re.I)
 _RE_BARE_RATIO = re.compile(r"(" + _NUM + r")\s*:\s*(" + _NUM + r")")
-_RE_SCALE_LABEL = re.compile(r"^\s*scale\s*[:=]?\s*", re.I)
+#: The word for a drawing's scale in the languages drawings are commonly
+#: lettered in: English; Spanish and Portuguese (escala); French
+#: (échelle); German (Maßstab); Italian (scala); Danish, Norwegian, Swedish
+#: and Polish (skala); Dutch (schaal).
+SCALE_WORD = (r"(?:scale|escala|[ée]chelle|ma(?:ß|ss)stab|scala|skala|"
+              r"schaal)")
+#: A scale label before the ratio: the word, or a short form drafters
+#: write before a number only ("ESC. 1:50", "E= 1:100", "M 1:100").
+_RE_SCALE_LABEL = re.compile(
+    r"^\s*(?:" + SCALE_WORD + r"\b\.?|esc\.|esc\b|e(?=\s*[:=])|m\b(?=\s*\d))"
+    r"\s*[:=]?\s*", re.I)
+_RE_SCALE_WORD = re.compile(r"\b" + SCALE_WORD + r"\b", re.I)
+
+
+def has_scale_word(text: Optional[str]) -> bool:
+    """True where ``text`` names a scale: the word in a language drawings
+    are lettered in (:data:`SCALE_WORD`), or a short label written before
+    a ratio ("E= 1:100")."""
+    if not text:
+        return False
+    t = " ".join(str(text).split())
+    if _RE_SCALE_WORD.search(t):
+        return True
+    m = _RE_SCALE_LABEL.match(t)
+    return bool(m and m.end() > 0
+                and _RE_BARE_RATIO.match(t[m.end():].strip()))
 #: A whole number and a fraction joined by a hyphen: "1-1/2".
 _RE_HYPHEN_MIXED = re.compile(r"(?<![\d./-])(\d+)-(\d+\s*/\s*\d+)")
 

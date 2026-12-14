@@ -2505,7 +2505,8 @@ def _raster_bar_mark(facts: PageFacts, box: BBox, cx: float, reach: float
 def _plan_scales(doc, facts: PageFacts, values: Dict[str, Any],
                  frames: List[Frame]) -> None:
     """The scales of a plan sheet, compared with each other."""
-    from planlens.document.scale import page_viewports, parse_ratio
+    from planlens.document.scale import (has_scale_word, page_viewports,
+                                         parse_ratio)
     fz = getattr(doc, "_doc", doc)
     page = fz[facts.index]
     found: Dict[str, Scale] = {}
@@ -2523,20 +2524,20 @@ def _plan_scales(doc, facts: PageFacts, values: Dict[str, Any],
         t = (ln.text or "").strip()
         if not t or len(t) > 60:
             continue
-        low = t.lower()
-        if "scale" not in low and "=" not in t and ":" not in t:
+        named = has_scale_word(t)
+        if not named and "=" not in t and ":" not in t:
             continue
         parsed = parse_ratio(t)
         if not parsed:
             continue
         if parsed[1] is None and parsed[3] is None and parsed[2] / parsed[0] < 2:
             continue
-        if parsed[1] is None and parsed[3] is None and "scale" not in low:
+        if parsed[1] is None and parsed[3] is None and not named:
             continue
+        n_stated = sum(".plan.stated" in k for k in found)
         sc = scale_from_stated(t, facts.index, page_box,
                                scale_id=f"p{facts.index}.plan.stated"
-                               + ("" if f"p{facts.index}.plan.stated"
-                                  not in found else "2"),
+                               + (str(n_stated + 1) if n_stated else ""),
                                box=tuple(ln.bbox))
         if sc is not None:
             found[sc.id] = sc
@@ -2566,11 +2567,70 @@ def _plan_scales(doc, facts: PageFacts, values: Dict[str, Any],
     # coordinate grids found as label runs become plan distance evidence too
     if not found:
         return
-    primary, notes = _reconcile(found)
+    views = _stated_views(page, found)
+    primary, notes = _reconcile(found, views)
+    prov: Dict[str, Any] = {"primary": primary}
+    if views:
+        prov["views"] = views
     frames.append(Frame(id=f"p{facts.index}.plan", page=facts.index,
                         kind="plan", extent=page_box, scales=dict(found),
-                        provenance={"primary": primary},
-                        warnings=notes))
+                        provenance=prov, warnings=notes))
+
+
+def _per_metre(s: Scale) -> Optional[float]:
+    """A distance scale's metres per point, or None."""
+    from planlens.ir.measure import LENGTH_IN_METRES
+    if s.unit in LENGTH_IN_METRES:
+        return s.b * LENGTH_IN_METRES[s.unit]
+    return None
+
+
+def _agree(a: Scale, b: Scale) -> bool:
+    p, q = _per_metre(a), _per_metre(b)
+    return p is not None and q is not None and abs(q - p) / p <= RECONCILE_AGREE
+
+
+def _stated_views(page, found: Dict[str, Scale]) -> Dict[str, List[float]]:
+    """``{scale id: its view's box}`` for a sheet that writes two or more
+    different scales (BACKLOG PL-47 (1)): each written scale is tied to the
+    view it labels (:mod:`planlens.document.views`), so a distance measured
+    in a view is converted with that view's scale. Empty where the sheet
+    writes one scale, where a scale bar or a stored scale agrees with none
+    of the written ones (the sheet may be re-plotted at another size: the
+    bar or stored scale is kept for every view), or where no view is
+    found."""
+    stated = {k: s for k, s in found.items()
+              if ".plan.stated" in k and s.usable and _per_metre(s)}
+    if len(stated) < 2:
+        return {}
+    first = next(iter(stated.values()))
+    if all(_agree(first, s) for s in stated.values()):
+        return {}
+    others = [s for k, s in found.items() if k not in stated and s.usable]
+    if others and not any(_agree(o, s) for o in others
+                          for s in stated.values()):
+        return {}
+    notes = {k: tuple(s.anchors[0].box) for k, s in stated.items()
+             if s.anchors and s.anchors[0].box}
+    # one group per scale: notes of one scale may share a view
+    reps: List[Scale] = []
+    groups: Dict[str, float] = {}
+    for k, s in stated.items():
+        g = next((i for i, r in enumerate(reps) if _agree(r, s)), None)
+        if g is None:
+            reps.append(s)
+            g = len(reps) - 1
+        groups[k] = float(g)
+    from planlens.document.views import note_views
+    try:
+        got = note_views(page, notes, groups)
+    except Exception:                                   # pragma: no cover
+        return {}
+    out: Dict[str, List[float]] = {}
+    for k, box in got.items():
+        out[k] = [round(float(v), 1) for v in box]
+        stated[k].provenance["view"] = out[k]
+    return out
 
 
 def _bar_scale(facts: PageFacts, run: _Run, marks: List[Optional[float]],
@@ -2839,8 +2899,14 @@ def _bar_base(facts: PageFacts, run: _Run, marks: List[Optional[float]]
     return False
 
 
-def _reconcile(found: Dict[str, Scale]) -> Tuple[Optional[str], List[str]]:
-    """Compare a sheet's distance scales; name the one to use and the gaps."""
+def _reconcile(found: Dict[str, Scale],
+               views: Optional[Dict[str, Any]] = None
+               ) -> Tuple[Optional[str], List[str]]:
+    """Compare a sheet's distance scales; name the one to use and the gaps.
+
+    ``views`` (:func:`_stated_views`): written scales tied to their views.
+    Two of them that differ are one scale per view, not a disagreement."""
+    views = views or {}
     usable = {k: s for k, s in found.items() if s.usable}
     rank = {"stored": 0, "bar": 1, "stated": 2}
 
@@ -2850,23 +2916,28 @@ def _reconcile(found: Dict[str, Scale]) -> Tuple[Optional[str], List[str]]:
                 return name
         return "other"
 
-    def per_unit(s: Scale) -> Optional[float]:
-        from planlens.ir.measure import LENGTH_IN_METRES
-        if s.unit in LENGTH_IN_METRES:
-            return s.b * LENGTH_IN_METRES[s.unit]
-        return None
-
+    per_unit = _per_metre
     notes: List[str] = []
     if not usable:
         return None, notes
     order = sorted(usable, key=lambda k: rank.get(kind(k), 9))
     primary = order[0]
     p = per_unit(usable[primary])
+    if views:
+        notes.append(
+            f"the sheet writes {len({round(per_unit(usable[k]) or 0, 9) for k in views})} "
+            f"different scales, each in a view's title: a distance is "
+            f"converted with the scale of the view it is measured in (each "
+            f"written scale's 'view' box); outside them the {kind(primary)} "
+            f"scale ({primary}) is used")
     for k in order[1:]:
         q = per_unit(usable[k])
         if p is None or q is None:
             continue
         gap = abs(q - p) / p
+        if gap > RECONCILE_AGREE and k in views and (
+                primary in views or kind(primary) != "stated"):
+            continue                    # one scale per view, said above
         if gap <= RECONCILE_AGREE:
             notes.append(f"{kind(k)} and {kind(primary)} agree to "
                          f"{100 * gap:.2f} %")

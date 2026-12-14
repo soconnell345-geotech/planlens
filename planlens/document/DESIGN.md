@@ -33,6 +33,8 @@ document/
                   pixels
   measuring.py    measure: snap a rough box to the drawn thing, read it through
                   the page's scale
+  views.py        the views of a drawing sheet, so a written scale is tied to
+                  the view it labels (PL-47 (1))
   raster.py       page pixels as geometry (skew, ruled lines, blobs, markers);
                   numpy + PyMuPDF, no OpenCV
   quantities.py   the numbers the text STATES, with their units
@@ -532,10 +534,29 @@ where OpenCV cannot load).
   blobs on a scan. A scan with no text comes back `needs_values` with the
   label boxes; the caller reads them and passes `values`, which may be given
   as printed ("1.0", "12+50"). A sketch not drawn to scale is refused.
+  A scale note is read in the languages drawings are lettered in
+  (`scale.SCALE_WORD`: scale, escala, échelle, Maßstab, scala, skala,
+  schaal) and with the short labels written before a ratio ("E= 1:100",
+  "ESC. 1:50", "M 1:100"); a bare ratio with no such word is not a scale.
+  **A scale per view (PL-47 (1)).** A detail or section sheet writes a scale
+  in each view's title. Where a sheet writes two or more different scales,
+  each written scale is tied to the view it labels (`views.py`: the sheet
+  rendered at 24 dpi, the border's and the title block's long lines taken
+  out, the ink grown over 12 pt gaps; each block at least 54 pt each way is
+  a view; a note's view is the smallest block it sits in, else the nearest
+  within 1.5 in, over or under it). The view is the scale's `view` box in
+  the listing. Two notes of different scales on one block get no view, and
+  where a scale bar or a stored scale agrees with no written scale (the
+  sheet may be re-plotted at another size) no view is tied: the bar or the
+  stored scale serves every view, as before.
 - **`measuring.measure(doc, page, where, kind, ...)`** — snaps a rough box to
   `line`, `lines`, `point`, `edge`, `curve` (at an axis value), `distance`
   (to a second box) or `text`, and reads it through the scale whose region
   holds it. One candidate is taken; two or more are listed and none chosen.
+  A `distance` with both ends in one view of a sheet that writes a scale
+  per view is converted with that view's scale and says so (`view`); one
+  in no view, or across two, keeps the sheet's first scale and warns; a
+  `scale=` named by the caller is used as named.
   For `line`, `point`, `curve` and `distance`, a box that may be 25 pt or
   more off (its `pad`), or a small box in a window over 300 pt across, has
   every candidate listed and none chosen. With no scale the answer is in page

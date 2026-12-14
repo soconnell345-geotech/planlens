@@ -146,13 +146,24 @@ def _scales_for(ps: PageScales, axis: str, point: Point,
     return usable, pending
 
 
-def _distance_scale(ps: PageScales, named: Optional[str] = None
+def _distance_scale(ps: PageScales, named: Optional[str] = None,
+                    at: Optional[Sequence[Point]] = None
                     ) -> Optional[Scale]:
+    """The plan scale a distance is converted with: the one ``named``;
+    else, where the sheet writes a scale per view and every point of ``at``
+    is in one view, that view's scale (BACKLOG PL-47 (1)); else the sheet's
+    primary scale."""
     for f in ps.frames:
         if f.kind != "plan":
             continue
         if named and named in {s.id for s in f.scales.values()}:
             return next(s for s in f.scales.values() if s.id == named)
+        views = f.provenance.get("views") or {}
+        if views and at and not named:
+            from planlens.document.views import view_of
+            key = view_of(views, at)
+            if key is not None and key in f.scales and f.scales[key].usable:
+                return f.scales[key]
         prim = f.provenance.get("primary")
         if prim:
             for s in f.scales.values():
@@ -873,7 +884,7 @@ def _plan_point(ps: PageScales, point: Point, named: Optional[str]
     """For a point whose position no x/y scale reads: the plan's distance
     scale that governs it, said as a known scale with no value of its own,
     or None when there is none."""
-    sc = _distance_scale(ps, named)
+    sc = _distance_scale(ps, named, at=[point])
     if sc is None or not sc.contains(*point, slack=4.0):
         return None
     return {"scale_known": True, "scales": [_scale_summary(sc)],
@@ -1115,7 +1126,7 @@ def _measure_distance(ps, facts, box, window, centre, pad, to, named,
     (p1, pm1, s1), (p2, pm2, s2) = ends
     d_pt = math.dist(facts.deskew(*p1), facts.deskew(*p2))
     pm_pt = math.hypot(pm1, pm2)
-    sc = _distance_scale(ps, named)
+    sc = _distance_scale(ps, named, at=[p1, p2])
     res: Dict[str, Any] = {"ends": [{"at_pt": _rb(p1, 2), "how": s1},
                                     {"at_pt": _rb(p2, 2), "how": s2}],
                            "length_pt": _r(d_pt, 2)}
@@ -1135,7 +1146,26 @@ def _measure_distance(ps, facts, box, window, centre, pad, to, named,
     frame = next((f for f in ps.frames if f.kind == "plan"), None)
     if frame is not None and frame.warnings:
         res["reconciled"] = list(frame.warnings)
+    views = (frame.provenance.get("views") or {}) if frame else {}
+    if views and not named:
+        if sc.id in views and _view_holds(views[sc.id], p1, p2):
+            res["view"] = {"box": views[sc.id], "note": sc.provenance.get(
+                "note"), "why": "the sheet writes a scale per view; both "
+                                "ends are in this view, whose title writes "
+                                "this scale"}
+        else:
+            warnings.append(
+                "the sheet writes a scale per view and this distance is in "
+                "none of the views found (or crosses two): the sheet's "
+                f"primary scale ({sc.id}) is used; pass scale= with the id "
+                "of the view's scale if it is in one (listed with measure "
+                "and no box)")
     return res
+
+
+def _view_holds(box, p1: Point, p2: Point) -> bool:
+    from planlens.document.views import contains
+    return all(contains(box, x, y, 4.0) for x, y in (p1, p2))
 
 
 def _measure_text(ps, facts, window, centre, pad, named, warnings
