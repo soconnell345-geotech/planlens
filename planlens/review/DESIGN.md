@@ -172,9 +172,16 @@ body (an HTML-only body turned into text). `read_document` pages through it
 and `search_document` searches it; the page tools say it has no pages. Its
 attachments are saved, as it is read, beside it in the working folder
 (`host.folder()`, a temporary folder where there is none) as "<email name>
-- <attachment name>", a second one of the same name as " (2)", a file
-already there with the same bytes kept; `source` is that name where the
-host resolves it to that file, else the file's path. Each is then a
+- <attachment name>". Only what the tools read is saved (a PDF, an image, a
+Word, Excel, DXF or email file, or plain text such as `.csv`); a program,
+a script or an archive is listed with "not saved" and why. At most 50 are
+saved from one email. A file already in the folder is never written over:
+the attachment takes "<name> (2)" and on, and a file holding the very same
+bytes is taken as the one saved before. An attachment sent with no
+extension gets the one its content type names. A name loses folder parts,
+the characters a file system refuses and the direction marks that can make
+one name read as another. `source` is the file's name where the host
+resolves it to that file, else its path. Each is then a
 document of its own: a PDF with pages, search and markups, an attached
 `.eml` an email in turn. An Outlook message attached inside a `.msg` is
 named, not read; a body stored only as RTF is said, not read. A `.msg`

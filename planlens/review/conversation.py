@@ -855,6 +855,11 @@ CAD_DOCUMENT_EXTENSIONS = (".dxf",)
 #: Email messages, read as text; their attachments are saved beside them,
 #: each a document of its own (BACKLOG PL-52).
 EMAIL_DOCUMENT_EXTENSIONS = (".eml", ".msg")
+#: Plain text an attachment may be, besides what the tools open: saved too.
+TEXT_ATTACHMENT_EXTENSIONS = (".txt", ".csv", ".xml", ".json", ".md",
+                              ".diggs")
+#: At most this many attachments of one email are saved.
+MAX_SAVED_ATTACHMENTS = 50
 #: Tools that work on such a file (the rest need pages).
 SIDE_READ_TOOLS = ("open_document", "read_document", "search_document")
 #: Files read this way kept in memory (by path, mtime and size).
@@ -1250,14 +1255,61 @@ def _size_text(n: int) -> str:
             else f"{max(1, round(n / 1024))} KB")
 
 
+def _saved_kinds() -> tuple:
+    """The extensions of the attachments that are saved: what the tools
+    open (a PDF, an image, a Word, Excel, DXF or email file) and plain
+    text."""
+    from planlens.document.document import IMAGE_EXTENSIONS
+    return ((".pdf",) + tuple(IMAGE_EXTENSIONS) + OFFICE_DOCUMENT_EXTENSIONS
+            + CAD_DOCUMENT_EXTENSIONS + EMAIL_DOCUMENT_EXTENSIONS
+            + TEXT_ATTACHMENT_EXTENSIONS)
+
+
+def _attachment_name(a, kinds: tuple) -> str:
+    """``a``'s name, with the extension its content type gives where the
+    name has none the tools know ("scan" sent as application/pdf)."""
+    if os.path.splitext(a.name)[1].lower() in kinds:
+        return a.name
+    import mimetypes
+    ext = (mimetypes.guess_extension(a.content_type or "") or "").lower()
+    if ext == ".jpe":
+        ext = ".jpg"
+    return a.name + ext if ext in kinds else a.name
+
+
+def _free_path(folder: str, base: str, ext: str, data: bytes,
+               used: set) -> Optional[str]:
+    """The path an attachment is saved at: "<base><ext>", else
+    "<base> (2)<ext>" and on, the first that is free or already holds these
+    very bytes (saved before). A file of the user's is never written over;
+    ``None`` after 1,000 names."""
+    for k in range(1, 1001):
+        fname = f"{base}{ext}" if k == 1 else f"{base} ({k}){ext}"
+        if fname.lower() in used:
+            continue
+        path = os.path.join(folder, fname)
+        if not os.path.exists(path):
+            return path
+        if os.path.isfile(path) and os.path.getsize(path) == len(data):
+            with open(path, "rb") as fh:
+                if fh.read() == data:
+                    return path
+    return None
+
+
 def _save_attachments(mail, name: str) -> list:
     """Each attachment of ``mail`` saved as "<email name> - <attachment
     name>" in the working folder (a temporary folder with none), with the
     ``source`` that opens it: its name where the host finds it by name,
-    else its path. A file already there with the same bytes is kept."""
+    else its path. Only what the tools read is saved (:func:`_saved_kinds`;
+    a program or an archive is named, not saved), at most
+    :data:`MAX_SAVED_ATTACHMENTS`; a file already there is never written
+    over (the attachment takes the next free name), and one with the same
+    bytes is the attachment saved before."""
     out: list = []
     if not mail.attachments:
         return out
+    kinds = _saved_kinds()
     host = _host()
     try:
         folder = host.folder()
@@ -1268,28 +1320,38 @@ def _save_attachments(mail, name: str) -> list:
         folder = tempfile.mkdtemp(prefix="planlens_mail_")
     stem = os.path.splitext(os.path.basename(name))[0][:60].strip() or "email"
     used: set = set()
+    saved = 0
     for a in mail.attachments:
-        fname = f"{stem} - {a.name}"
-        base, ext = os.path.splitext(fname)
-        k = 2
-        while fname.lower() in used:
-            fname, k = f"{base} ({k}){ext}", k + 1
-        used.add(fname.lower())
-        path = os.path.join(folder, fname)
         row: Dict[str, Any] = {"name": a.name, "size": a.size,
                                "content_type": a.content_type}
+        aname = _attachment_name(a, kinds)
+        ext = os.path.splitext(aname)[1].lower()
+        if ext not in kinds:
+            row["not_saved"] = (f"a {ext} file is not a document the tools "
+                                f"read" if ext else "no file type")
+            out.append(row)
+            continue
+        if saved >= MAX_SAVED_ATTACHMENTS:
+            row["not_saved"] = (f"only the first {MAX_SAVED_ATTACHMENTS} "
+                                f"attachments are saved")
+            out.append(row)
+            continue
+        base, ext = os.path.splitext(f"{stem} - {aname}")
         try:
-            same = False
-            if os.path.isfile(path) and os.path.getsize(path) == a.size:
-                with open(path, "rb") as fh:
-                    same = fh.read() == a.data
-            if not same:
+            path = _free_path(folder, base, ext, a.data, used)
+            if path is None:
+                raise FileExistsError
+            fname = os.path.basename(path)
+            used.add(fname.lower())
+            if not os.path.exists(path):
                 with open(path, "wb") as fh:
                     fh.write(a.data)
         except OSError as exc:
-            row["not_saved"] = type(exc).__name__
+            row["not_saved"] = (f"it could not be written "
+                                f"({type(exc).__name__})")
             out.append(row)
             continue
+        saved += 1
         try:
             found = host.resolve(fname)
             by_name = (isinstance(found, str) and os.path.normcase(
@@ -1328,7 +1390,8 @@ def _read_email(path: str, name: str) -> Dict[str, Any]:
         lines.append(f"Attachments ({len(saved)}):")
         for a in saved:
             where = (f": open_document(source='{a['source']}')"
-                     if a.get("source") else ": not saved")
+                     if a.get("source")
+                     else f": not saved, {a.get('not_saved', 'not saved')}")
             lines.append(f"  {a['name']} ({_size_text(a['size'])}, "
                          f"{a['content_type']}){where}")
     lines.append("")

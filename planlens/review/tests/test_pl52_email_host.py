@@ -3,6 +3,7 @@ attachments saved beside it and opened as documents of their own. Every
 message is made up."""
 
 import json
+import os
 
 import pytest
 
@@ -67,3 +68,71 @@ def test_a_file_named_eml_that_is_not_an_email_says_so(host):
     out = json.loads(review.call("open_document", {"source": "x.eml"},
                                  attachments={"x.eml": b"Just words."}))
     assert "not an email" in out["error"]
+
+
+def _eml(attachments):
+    """A made-up email with ``attachments``: ``(name, maintype, subtype,
+    bytes)`` each (a name of ``None`` is sent with none)."""
+    import email.message
+    import email.policy
+    msg = email.message.EmailMessage(policy=email.policy.default)
+    msg["From"] = "Ora Quillfen <ora@example.com>"
+    msg["To"] = "desk@example.org"
+    msg["Subject"] = "Zorvex files"
+    msg.set_content("See the files.")
+    for fname, main, sub, data in attachments:
+        kw = {"filename": fname} if fname else {"disposition": "attachment"}
+        msg.add_attachment(data, maintype=main, subtype=sub, **kw)
+    return msg.as_bytes()
+
+
+def test_only_documents_are_saved_and_the_rest_are_named(host):
+    pdf = made_up_eml(forward=False)
+    from planlens.document.email_file import read_email
+    plan = read_email(pdf, "n.eml").attachments[0].data
+    att = {"files.eml": _eml([
+        ("tool.exe", "application", "octet-stream", b"MZ made up"),
+        ("log.csv", "text", "csv", b"depth,n\n1,12\n"),
+        (None, "application", "pdf", plan)])}
+    out = json.loads(review.call("open_document", {"source": "files.eml"},
+                                 attachments=att))
+    rows = {r["name"]: r for r in out["attachments"]}
+    assert "source" not in rows["tool.exe"]
+    assert "not a document" in rows["tool.exe"]["not_saved"]
+    assert "not saved, a .exe file" in out["text"]
+    assert (host / "files - log.csv").is_file()
+    assert not any(p.suffix == ".exe" for p in host.iterdir())
+    named = [r for r in out["attachments"] if r["content_type"] ==
+             "application/pdf"]
+    assert named[0]["source"].endswith(".pdf")
+
+
+def test_a_file_already_there_is_never_written_over(host):
+    (host / "note - wall plan.pdf").write_bytes(b"the user's own file")
+    att = {"note.eml": made_up_eml(forward=False)}
+    first = json.loads(review.call("open_document", {"source": "note.eml"},
+                                   attachments=att))
+    assert (host / "note - wall plan.pdf").read_bytes() == \
+        b"the user's own file"
+    name = os.path.basename(first["attachments"][0]["source"])
+    assert name == "note - wall plan (2).pdf"
+    # read again (other bytes, so not the cached read): the same file
+    att2 = {"note.eml": att["note.eml"] + b"\r\n"}
+    again = json.loads(review.call("open_document", {"source": "note.eml"},
+                                   attachments=att2))
+    assert os.path.basename(again["attachments"][0]["source"]) == name
+    assert sorted(p.name for p in host.iterdir() if p.suffix == ".pdf") == [
+        "note - wall plan (2).pdf", "note - wall plan.pdf"]
+
+
+def test_at_most_fifty_attachments_are_saved(host):
+    from planlens.review.conversation import MAX_SAVED_ATTACHMENTS
+    att = {"many.eml": _eml([(f"n{i}.txt", "text", "plain", b"x%d" % i)
+                             for i in range(MAX_SAVED_ATTACHMENTS + 3)])}
+    out = json.loads(review.call("open_document", {"source": "many.eml"},
+                                 attachments=att))
+    rows = out["attachments"]
+    assert sum(1 for r in rows if "source" in r) == MAX_SAVED_ATTACHMENTS
+    assert "only the first" in rows[-1]["not_saved"]
+    assert sum(1 for p in host.iterdir() if p.suffix == ".txt") == \
+        MAX_SAVED_ATTACHMENTS

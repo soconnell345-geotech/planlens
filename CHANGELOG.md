@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **Email attachments are saved with more care (PL-52, a review of
+  0.20.0).** A file already in the working folder under an attachment's
+  name was written over; now the attachment takes the next free name
+  ("<name> (2)"), and a file with the very same bytes is still taken as the
+  one saved before. Only attachments the tools read are saved (a PDF, an
+  image, a Word, Excel, DXF or email file, or plain text such as `.csv`); a
+  program, a script or an archive is listed as not saved, with why. At
+  most 50 are saved from one email. An attachment with no extension gets
+  the one its content type names. Direction marks (U+202E and kin) are
+  taken out of names, so "report\u202efdp.exe" cannot read as a PDF. A
+  damaged `.msg` whose parts olefile could not read raised `OSError`; it
+  now says the file is damaged (600 broken and bit-flipped files read
+  locally: each reads or says so).
+
 ## 0.20.0 — 2026-12-14
 
 - **A chapter, appendix or roman page number is held (app BACKLOG PL-46

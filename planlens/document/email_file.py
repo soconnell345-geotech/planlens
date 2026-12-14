@@ -40,7 +40,10 @@ EMAIL_EXTENSIONS = (".eml", ".msg")
 OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 #: Characters a file name may not hold on Windows, or anywhere.
-_BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+#: Characters a file name may not hold, and the direction marks that can
+#: make one read as another ("report\u202efdp.exe").
+_BAD_NAME = re.compile('[<>:"/\\\\|?*\x00-\x1f\u200e\u200f\u202a-\u202e'
+                       '\u2066-\u2069]')
 
 
 class EmailReadError(ValueError):
@@ -207,6 +210,13 @@ def _read_msg(data: bytes) -> EmailMessage:
             hint="save the message again from Outlook, or as a PDF") from None
     try:
         return read_msg_store(_OleStore(ole))
+    except EmailReadError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a damaged message inside
+        raise EmailReadError(
+            f"this .msg file is damaged and could not be read "
+            f"({type(exc).__name__})",
+            hint="save the message again from Outlook, or as a PDF") from None
     finally:
         ole.close()
 

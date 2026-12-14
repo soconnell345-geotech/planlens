@@ -138,3 +138,20 @@ def test_without_olefile_a_msg_says_what_to_do(monkeypatch):
     with pytest.raises(EmailReadError) as got:
         read_email(build_msg(subject="S", body="B"), "note.msg")
     assert "olefile" in str(got.value) and "PDF" in got.value.hint
+
+
+def test_a_direction_mark_cannot_disguise_a_name():
+    assert safe_file_name("report" + chr(0x202E) + "fdp.exe") == "report_fdp.exe"
+
+
+def test_a_damaged_msg_says_so(monkeypatch):
+    pytest.importorskip("olefile")
+    from planlens.document import email_file
+
+    def broken(store):
+        raise OSError("this file is not a stream")
+    monkeypatch.setattr(email_file, "read_msg_store", broken)
+    data = build_msg(subject="Zorvex", body="W-3", sender_name="Ora",
+                     sender_email="ora@example.com", to="desk@example.org")
+    with pytest.raises(EmailReadError, match="damaged"):
+        read_email(data, "x.msg")
