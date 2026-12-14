@@ -505,3 +505,31 @@ def test_numbers_read_on_two_pages_are_noted_once():
     ("10.31", "10"), ("10.31A", "10"), ("a-501", "A")])
 def test_the_discipline_of_a_sheet_number(number, part):
     assert discipline(number) == part
+
+
+# -- PL-47 (2): a number in lower case or with a space ------------------------
+
+def test_a_labelled_number_in_lower_case_or_with_a_space_is_read():
+    index = _sketched(_strip_set(["A-101", "a-102", "A 103", "S-201"]))
+    assert [r.number for r in index.rows] == [
+        "A-101", "a-102", "A 103", "S-201"]
+    assert index.notes == []
+    assert index.page_of("A-102") == 1 and index.page_of("A 103") == 2
+
+
+def test_one_in_the_slot_of_a_set_with_no_known_label_is_read():
+    numbers = ["C-101", "C-102", "c-103", "C 104", "C-105"]
+    index = _sketched([_consultant(n, f"DETAILS {i}")
+                       for i, n in enumerate(numbers)])
+    assert [r.number for r in index.rows] == numbers
+    assert {r.how for r in index.rows} == {HOW_SLOT}
+    assert index.notes == []
+
+
+def test_a_word_and_a_number_are_not_a_sheet_number():
+    from planlens.document.sheets import _LOOSE_NUMBER, _NOT_DISCIPLINE
+    found = [m.group(0) for m in _LOOSE_NUMBER.finditer(
+        "REV 2 EL 102.5 a-102 A 103 s.201 1/2 x 3")]
+    kept = [t for t in found if re.match(r"[A-Za-z]+", t).group(0).upper()
+            not in _NOT_DISCIPLINE]
+    assert kept == ["a-102", "A 103", "s.201"]

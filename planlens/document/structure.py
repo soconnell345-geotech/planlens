@@ -230,6 +230,72 @@ def bare_page_number(texts: Sequence[str], is_sheet: bool = False
                  for m in [_BARE_PAGE.fullmatch(t or "")] if m), None)
 
 
+#: A page number that is not a whole number, alone in the band: a chapter's
+#: or an appendix's ("5-12", "A-3", "B - 7") or front matter's ("iv").
+_LABEL_PAGE = re.compile(
+    r"\s*(?:-\s*)?(?:(?P<pre>[A-Z]{1,2}|\d{1,2})\s?[-\u2013]\s?"
+    r"(?P<num>\d{1,3})|(?P<roman>[ivxlc]{1,7}))(?:\s*-)?\s*")
+_ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}
+
+
+def _roman_value(text: str) -> Optional[int]:
+    """A lower-case roman numeral's value, or ``None`` (not a well-formed
+    one)."""
+    total, prev = 0, 0
+    for ch in reversed(text):
+        v = _ROMAN[ch]
+        total, prev = (total - v, prev) if v < prev else (total + v, v)
+    out, rest = "", total
+    for v, s in ((100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"),
+                 (9, "ix"), (5, "v"), (4, "iv"), (1, "i")):
+        while rest >= v:
+            out, rest = out + s, rest - v
+    return total if out == text and total else None
+
+
+def label_page_number(texts: Sequence[str], is_sheet: bool = False
+                      ) -> Optional[str]:
+    """A page number alone in the band that is not a whole number:
+    "5-12", "A-3" (as ``prefix-number``) or "iv". ``None`` where the band
+    has a "Page N", on a drawing sheet (whose "A-101" is a sheet number), in
+    a band that says SHEET, or where no line is one. Like a number alone
+    (:func:`bare_page_number`), it counts only where a neighbouring page
+    prints the label that follows (:func:`label_follows`; app BACKLOG
+    PL-46 (2))."""
+    joined = " ".join(texts)
+    if is_sheet or "sheet" in joined.lower() or _PAGE_OF.search(joined):
+        return None
+    for t in texts:
+        m = _LABEL_PAGE.fullmatch(t or "")
+        if m is None:
+            continue
+        if m.group("roman"):
+            if _roman_value(m.group("roman")) is not None:
+                return m.group("roman")
+            continue
+        return f"{m.group('pre')}-{int(m.group('num'))}"
+    return None
+
+
+def _label_place(label: Optional[str]) -> Optional[Tuple[str, int]]:
+    if not label:
+        return None
+    if "-" in label:
+        pre, _, num = label.rpartition("-")
+        return pre, int(num)
+    value = _roman_value(label)
+    return ("roman", value) if value else None
+
+
+def label_follows(label: Optional[str], other: Optional[str],
+                  step: int) -> bool:
+    """Whether ``other`` is the label ``step`` pages on from ``label``:
+    the same prefix and the number ``step`` higher ("5-12" then "5-13"),
+    or the next roman numeral."""
+    a, b = _label_place(label), _label_place(other)
+    return bool(a and b and a[0] == b[0] and b[1] - a[1] == step)
+
+
 def band_page_number(texts: Sequence[str], is_sheet: bool = False
                      ) -> Optional[int]:
     """The number a page prints in its header or footer band: its "Page N",

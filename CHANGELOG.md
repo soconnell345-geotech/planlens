@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **A chapter, appendix or roman page number is held (app BACKLOG PL-46
+  (2)).** A page that prints "5-12", "A-3" or "iv" alone in its header or
+  footer, with a neighbouring page printing the label that follows, gets
+  `printed_label` in the page map (the whole-number `printed_page` is
+  unchanged). Not read on a drawing sheet, beside a "Page N", or in a band
+  that says SHEET. On 9 real documents read locally (3,223 pages), 2,359
+  pages gained a label, none out of step with its neighbours; the 8 in the
+  two reports are their roman front matter.
+- **A cover of a few words is searched, not listed as unreadable (PL-46
+  (5)).** A page with under 50 characters of text was listed among the
+  pages a text search could not read. One with no picture and fewer than
+  20 drawn paths has nothing else on it, so it is no longer listed: on 13
+  real documents (3,843 pages) that is 62 pages, each a divider ("APPENDIX
+  A / EXPLORATIONS") or "This page is intentionally left blank."
+- **A sheet number in lower case or with a space is indexed (PL-47 (2)).**
+  "a-102" or "A 103" is read as a sheet number where it is a number
+  label's value, or where it stands alone at the place the set's other
+  sheets print theirs and has their shape; it never finds that place on
+  its own, and words such as "REV 2", "EL 102.5" or "x 3" are not read.
+  The index keeps it as printed. No number changed on the 147 real sheets
+  read locally, and no page of 3,896 real pages reads one in its `sheet`.
+
 - **A garbled text layer is no longer handed on as text (app BACKLOG
   PL-46 (6)).** A page whose text layer is mostly mojibake (UTF-8 read as
   Windows-1252, "Ã¢â‚¬ ¿¿¿") mapped every glyph, so only its few U+FFFD

@@ -121,6 +121,11 @@ VIEW_KINDS = ("scanned", "figure", "drawing_sheet", "form")
 #: (``classify.classify_page``, which counts hidden CAD text in and applies
 #: it only to a page mostly covered by an image).
 NO_TEXT_LAYER_CHARS = 50
+#: A page with fewer text characters than that, but no picture and fewer
+#: drawn paths than this, has nothing else to read: its few words (a cover,
+#: a divider) are all it prints, and a search reads them (audit 2026-11-18,
+#: app BACKLOG PL-46 (5)). Lettering drawn as strokes is many paths.
+SPARSE_TEXT_MAX_PATHS = 20
 
 #: A drawing whose own text layer holds fewer characters than this outside
 #: its title block has its lettering elsewhere: drawn as strokes, with only
@@ -188,7 +193,11 @@ def no_text_layer(summary: Any, doc: Any = None) -> bool:
     if summary.evidence.get("needs_ocr") or not summary.text_reliable:
         return True
     if summary.n_text_chars < NO_TEXT_LAYER_CHARS:
-        return True
+        ev = summary.evidence
+        return not (summary.n_text_chars > 0
+                    and not ev.get("image_coverage")
+                    and ev.get("vector_paths", SPARSE_TEXT_MAX_PATHS)
+                    < SPARSE_TEXT_MAX_PATHS)
     return doc is not None and title_block_text_only(doc, summary)
 
 #: How the model views a PNG this toolkit wrote, when the host has no other

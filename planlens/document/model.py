@@ -326,6 +326,9 @@ class PageSummary:
     footer: Optional[str] = None
     printed_page: Optional[int] = None
     printed_of: Optional[int] = None
+    #: A printed page number that is not a whole number ("5-12", "A-3",
+    #: "iv"), in sequence with a neighbouring page's (app BACKLOG PL-46 (2)).
+    printed_label: Optional[str] = None
     sheet: Optional[str] = None
     scales: List[str] = field(default_factory=list)
     viewports: List["Viewport"] = field(default_factory=list)
@@ -381,6 +384,7 @@ class PageSummary:
             "words": self.n_words,
             "printed_page": self.printed_page,
             "printed_of": self.printed_of,
+            "printed_label": self.printed_label,
             "sheet": self.sheet,
             "scales": self.scales,
             "scale": self.stored_scale,

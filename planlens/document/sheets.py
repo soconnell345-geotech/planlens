@@ -75,6 +75,20 @@ SHEET_NUMBER = re.compile(
 #: The same, as the whole of a piece of text.
 WHOLE_SHEET_NUMBER = re.compile(rf"^(?:{_LETTERED}|{_DECIMAL})$")
 
+#: A sheet number printed in lower case or with a space after its letters
+#: ("a-102", "A 103", "s 201"): read only as a label's value, or where the
+#: set's other sheets print their numbers (:func:`_loose_in_slot`), never
+#: to find that place (audit 2026-11-18, app BACKLOG PL-47 (2)).
+_LOOSE_NUMBER = re.compile(
+    r"(?<![\w./-])([A-Za-z]{1,3})(?: ?[-.]?|[-.] )(\d{1,4}(?:[-.]\d{1,3})?"
+    r"[A-Za-z]?)(?![\w/-]|\.\d)")
+#: Words before a number that are not a discipline's letters.
+_NOT_DISCIPLINE = {"NO", "REV", "OF", "EL", "ELEV", "SHT", "DWG", "PG", "FIG",
+                   "SEC", "DET", "TO", "AT", "IN", "FT", "M", "MM", "CM",
+                   "KN", "KPA", "PSF", "PSI", "LB", "LBS", "KIP", "KIPS",
+                   "SF", "SQ", "CY", "LF", "EA", "PH", "RM", "BOX", "VOL",
+                   "X"}
+
 #: "3 of 24", "SHEET 3 OF 24": the sheet's place in the set, not its number.
 SHEET_COUNT = re.compile(r"\b(\d{1,3})\s+OF\s+(\d{1,3})\b", re.I)
 
@@ -269,6 +283,8 @@ class _Piece:
     whole_line: bool
     line_text: str
     labelled: bool = False
+    #: In lower case or with a space ("a-102", "A 103"; ``_LOOSE_NUMBER``).
+    loose: bool = False
 
 
 @dataclass
@@ -462,7 +478,47 @@ def _pieces(page: int, lines, width: float, height: float,
                 page, m.group(0), box, _size(ln), _turned(ln),
                 whole_line=masked.strip() == m.group(0), line_text=text,
                 labelled=labelled))
+        masked = SHEET_COUNT.sub(lambda m: " " * len(m.group(0)), text)
+        for m in _LOOSE_NUMBER.finditer(masked):
+            token = m.group(0)
+            if (WHOLE_SHEET_NUMBER.match(token)
+                    or m.group(1).upper() in _NOT_DISCIPLINE
+                    or NOT_A_SHEET_BEFORE.search(masked[:m.start()])):
+                continue
+            box = _token_box(ln, m.start(), m.end())
+            if not inside(box):
+                continue
+            labelled = (
+                on_line is not None and on_line.end() <= m.start()
+                and _after_label(masked[on_line.end():m.start()])) or any(
+                lab is not ln and _beside_label(box, lab.bbox, ln.rotation)
+                for lab in labels)
+            whole = masked.strip() == token
+            if labelled or whole:
+                pieces.append(_Piece(
+                    page, token, box, _size(ln), _turned(ln),
+                    whole_line=whole, line_text=text, labelled=labelled,
+                    loose=True))
     return pieces
+
+
+def _loose_in_slot(sheet: "_Sheet", slot: Dict[str, Any]
+                   ) -> Optional[_Piece]:
+    """A number in lower case or with a space that stands alone where the
+    set's ``slot`` prints its sheets' numbers, shaped as they are once
+    written in capitals without the space (``number_shape``): "a-102" or
+    "A 103" in a set numbered "A-101". ``None`` where there is none."""
+    shapes = {number_shape(p.token) for p in slot["pieces"].values()}
+    for piece in sheet.pieces:
+        if not (piece.loose and piece.whole_line):
+            continue
+        if not _same_place(_centre(piece, sheet), slot["at"], piece.turned):
+            continue
+        token = piece.token.upper()
+        if any(number_shape(form) in shapes for form in (
+                token, token.replace(" ", "-"), token.replace(" ", ""))):
+            return piece
+    return None
 
 
 def page_sheet_number(lines, width: float, height: float,
@@ -516,7 +572,7 @@ def _slots(sheets: Sequence[_Sheet]) -> List[Dict[str, Any]]:
     cells: Dict[Tuple[bool, int, int], List[Dict[str, Any]]] = {}
     for sheet in sheets:
         for piece in sheet.pieces:
-            if not (piece.whole_line or piece.labelled):
+            if piece.loose or not (piece.whole_line or piece.labelled):
                 continue
             at = _centre(piece, sheet)
             along, across = (1, 0) if piece.turned else (0, 1)
@@ -614,7 +670,7 @@ def _by_size(sheet: _Sheet) -> Optional[_Piece]:
     lettering well above the rest of the title block's and above every
     other number there (the usual lettering is the median of the bands'
     other lines). ``None`` unless one piece stands out so."""
-    corner = [p for p in sheet.pieces if p.whole_line
+    corner = [p for p in sheet.pieces if p.whole_line and not p.loose
               and (p.bbox[0] + p.bbox[2]) / 2.0 >= CORNER_X * sheet.width
               and (p.bbox[1] + p.bbox[3]) / 2.0 >= CORNER_Y * sheet.height]
     if not corner:
@@ -990,6 +1046,8 @@ def sheet_index(doc) -> SheetIndex:
                            []).append(s)
     for group in by_size.values():
         slotted = _slots_for(group)
+        firsts = [slot for _p, slot in slotted.values()
+                  if "first" not in slot]
         static, places = _static_texts(group)
         beside: Dict[str, int] = {}
         blocks = []
@@ -1009,6 +1067,11 @@ def sheet_index(doc) -> SheetIndex:
                     how = HOW_FURTHER_SLOT
                     confidence = max(0.5, min(
                         confidence, _slot_confidence(slot["first"])) - 0.1)
+            elif firsts and _loose_in_slot(s, firsts[0]) is not None:
+                # "a-102" where the set prints "A-101": its slot's number
+                piece = _loose_in_slot(s, firsts[0])
+                how = HOW_SLOT
+                confidence = max(0.5, _slot_confidence(firsts[0]) - 0.1)
             else:
                 piece = _by_label(s)
                 if piece is not None:

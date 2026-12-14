@@ -50,7 +50,8 @@ from planlens.document.search_text import find_spans, fold, readings
 from planlens.document.structure import (
     BAND_MAX_CHARS, TEXT_DUP_MIN_WORDS, band_texts, body_word_count,
     bare_page_number, band_page_number, content_hash, divider_title,
-    garbled, MAX_GARBLED_FRACTION, MIN_GARBLED_CHARS,
+    garbled, MAX_GARBLED_FRACTION, MIN_GARBLED_CHARS, label_follows,
+    label_page_number,
     markup_divider_title, printed_numbers, segments,
 )
 from planlens.document.tables import extract_tables
@@ -321,6 +322,7 @@ class Document:
         self._annots: Dict[int, tuple] = {}
         self._summaries: Dict[int, PageSummary] = {}
         self._band_numbers: Dict[int, Optional[int]] = {}
+        self._band_labels: Dict[int, Optional[str]] = {}
         self._pages: Dict[tuple, PageContent] = {}
         #: Text content hash -> the pages whose words may name a repeat
         #: (enough words of their own), in the order they were read.
@@ -438,6 +440,19 @@ class Document:
                 top + bottom, rect.width * rect.height >= SHEET_MIN_AREA)
         return self._band_numbers[index]
 
+    def _band_label(self, index: int) -> Optional[str]:
+        """The page-number label page ``index`` prints alone in its header
+        or footer band (:func:`planlens.document.structure.
+        label_page_number`), read once."""
+        if index not in self._band_labels:
+            from planlens.document.sheets import SHEET_MIN_AREA
+            lines = self._page_text(index)[0]
+            rect = self._doc[index].rect
+            top, bottom = band_texts(lines, rect.height)
+            self._band_labels[index] = label_page_number(
+                top + bottom, rect.width * rect.height >= SHEET_MIN_AREA)
+        return self._band_labels[index]
+
     def summary(self, index: int) -> PageSummary:
         if index in self._summaries:
             return self._summaries[index]
@@ -500,6 +515,15 @@ class Document:
                     for d in (-1, 1)):
                 numbers["printed_page"] = own
                 evidence["printed_page_alone"] = True
+        printed_label = None
+        if numbers.get("printed_page") is None:
+            # "5-12", "A-3", "iv": the same, by label (PL-46 (2))
+            tag = label_page_number(top + bottom, is_sheet)
+            if tag is not None and any(
+                    0 <= index + d < self.n_pages
+                    and label_follows(tag, self._band_label(index + d), d)
+                    for d in (-1, 1)):
+                printed_label = tag
         if evidence.get("text_unreliable"):
             # a text layer that is there and wrong gives no sheet number
             # (the sheet index refuses such pages too)
@@ -549,6 +573,7 @@ class Document:
             footer=(" | ".join(bottom)[:BAND_MAX_CHARS] or None),
             printed_page=numbers.get("printed_page"),
             printed_of=numbers.get("printed_of"),
+            printed_label=printed_label,
             sheet=numbers.get("sheet"),
             scales=scales,
             viewports=viewports,

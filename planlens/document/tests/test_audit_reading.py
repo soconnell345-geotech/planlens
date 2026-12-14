@@ -156,3 +156,36 @@ def test_a_search_finds_a_number_written_either_way():
         assert hit["match"] == "3400 kN"
     finally:
         d.close()
+
+
+# -- PL-46 (2): a page label printed alone ("5-12", "A-3", "iv") --------------
+
+def test_chapter_appendix_and_roman_labels_in_sequence_are_read():
+    d = _numbered_report(["ii", "iii", "iv", "3-7", "3-8", "A - 1", "A - 2"])
+    try:
+        rows = d.page_map()
+        assert [r.printed_label for r in rows] == [
+            "ii", "iii", "iv", "3-7", "3-8", "A-1", "A-2"]
+        assert all(r.printed_page is None for r in rows)
+        assert rows[3].to_dict()["printed_label"] == "3-7"
+    finally:
+        d.close()
+
+
+def test_a_label_out_of_sequence_or_not_a_label_is_not_read():
+    d = _numbered_report(["3-7", "5-2", "iiii", "vi", "2026-12", "B-4"])
+    try:
+        assert [r.printed_label for r in d.page_map()] == [None] * 6
+    finally:
+        d.close()
+
+
+def test_label_follows():
+    from planlens.document.structure import label_follows, label_page_number
+    assert label_follows("5-12", "5-13", 1)
+    assert label_follows("5-13", "5-12", -1)
+    assert not label_follows("5-12", "6-13", 1)
+    assert label_follows("ix", "x", 1)
+    assert label_page_number(["Page 3 of 9", "iv"]) is None
+    assert label_page_number(["A-101"], is_sheet=True) is None
+    assert label_page_number(["SHEET C-2"]) is None

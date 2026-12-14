@@ -236,3 +236,32 @@ def test_a_literal_bar_is_said_to_mean_or_only_with_regex(pdf):
     assert '"|"' not in as_or.get("hint", "")
     plain = call(kit, "search_document", handle=h, pattern="NO SUCH WORDING")
     assert '"|"' not in plain.get("hint", "")
+
+
+def test_a_cover_of_a_few_words_is_searched_not_listed():
+    """PL-46 (5): a cover with a few words and nothing else is read by the
+    search; a sparse page with a picture or many drawn strokes is still
+    listed."""
+    doc = pymupdf.open()
+    cover = doc.new_page(width=LETTER[0], height=LETTER[1])
+    cover.insert_text((150, 300), "Zorvex Ridge Report", fontsize=24)
+    cover.insert_text((150, 340), "December 2026", fontsize=14)
+    prose = doc.new_page(width=LETTER[0], height=LETTER[1])
+    _notes(prose, ["This made-up report page is prose. " * 2] * 30)
+    photo = doc.new_page(width=LETTER[0], height=LETTER[1])
+    photo.insert_text((150, 80), "Photo 1", fontsize=12)
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 200, 260), False)
+    pix.set_rect(pix.irect, (200, 200, 200))
+    photo.insert_image(pymupdf.Rect(72, 100, 540, 700), pixmap=pix)
+    strokes = doc.new_page(width=LETTER[0], height=LETTER[1])
+    strokes.insert_text((72, 60), "Figure 3", fontsize=12)
+    for k in range(60):
+        strokes.draw_line((100 + 6 * k, 100), (100 + 6 * k, 600), width=0.3)
+    data = doc.tobytes()
+    doc.close()
+    kit = _kit(data)
+    h = call(kit, "open_document", source="report.pdf")["handle"]
+    out = call(kit, "search_document", handle=h, pattern="NO SUCH WORDING")
+    assert _pages(out["pages_not_searchable_as_text"]) == [2, 3]
+    hit = call(kit, "search_document", handle=h, pattern="Zorvex Ridge")
+    assert hit["n_hits"] == 1
