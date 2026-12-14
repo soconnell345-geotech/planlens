@@ -24,6 +24,8 @@ document/
   continued_tables.py  a table that runs on to the next page (host's switch)
   reading_order.py  columns of prose, and an order that runs across them
                   (the page's warning is a host's switch)
+  email_file.py   an email (.eml; Outlook .msg through olefile) as its
+                  fields, body text and attachments (0.20.0, PL-52)
   scale.py        the measurement calibration the PDF itself stores (/VP, /Measure)
   scales.py       the Scale primitive: a fitted map from a position on the page
                   to a quantity, with its +/-

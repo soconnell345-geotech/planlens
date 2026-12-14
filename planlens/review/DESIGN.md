@@ -163,6 +163,24 @@ own (the file's content key with `:dxf-plot`), so an open that does not
 plot never finds one another host opened. A host that did not ask is
 answered as the toolkit answers any file that is not a PDF or an image
 ("could not open '...' as a PDF or image").
+
+An email (`.eml`, or an Outlook `.msg`; app BACKLOG PL-52, 0.20.0) is read
+as text the way a Word file is (`side_kind` "email",
+`planlens.document.email_file.read_email`): From, To, Cc, Date and Subject,
+the attachments with their sizes and the `source` that opens each, then the
+body (an HTML-only body turned into text). `read_document` pages through it
+and `search_document` searches it; the page tools say it has no pages. Its
+attachments are saved, as it is read, beside it in the working folder
+(`host.folder()`, a temporary folder where there is none) as "<email name>
+- <attachment name>", a second one of the same name as " (2)", a file
+already there with the same bytes kept; `source` is that name where the
+host resolves it to that file, else the file's path. Each is then a
+document of its own: a PDF with pages, search and markups, an attached
+`.eml` an email in turn. An Outlook message attached inside a `.msg` is
+named, not read; a body stored only as RTF is said, not read. A `.msg`
+needs `olefile` (`planlens[email]`), and without it says so. Every host
+gets this: no tool specification changes, and a host whose uploader does
+not take `eml` or `msg` never meets one.
 Reading and searching a DXF stay with its own text; its `open_document`
 result gains one `plot` line saying what the plot is. No spec changes: the
 tools' descriptions are the same for every host.
@@ -210,7 +228,8 @@ review/
   conversation.py  one toolkit per conversation; handles and sources
                    interchangeable; pdf_pages/pdf_page and viewer page
                    numbers (and a note where they did not fit, PL-38);
-                   Word/Excel/DXF read as text; lock-wait timing
+                   Word/Excel/DXF/email read as text, an email's
+                   attachments saved beside it; lock-wait timing
   marked_copy.py   annotate's copy: temp file + swap, remove by id, uid or words,
                    marks on an image in its pixels (its views judged by
                    the scale they were sent at; a copy of another image
