@@ -703,6 +703,12 @@ Apache-2.0/MIT/BSD).
   write over a file already in the folder, only what the tools read is
   saved (at most 50), and a damaged `.msg` says so. No tool specification
   moves; nothing was removed or renamed.
+- **0.21.0** — a sheet that writes a scale per view (a detail or section
+  sheet) measures each view at its own scale: `measure` ties each written
+  scale to the view it labels and says which it used (`view`); scale notes
+  are read in Spanish, Portuguese, French, German, Italian, Dutch, Polish
+  and the Nordic languages, with short labels such as "E= 1:100". No tool
+  specification moves; nothing was removed or renamed.
 
 ### Hosts where OpenCV cannot load
 

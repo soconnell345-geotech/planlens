@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0 — 2026-12-14
 
 - **A sheet that writes a scale per view measures each view at its own
   scale (app BACKLOG PL-47 (1)).** A detail or section sheet writes a
