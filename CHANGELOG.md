@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Plan markups' check pictures go in the host's scratch folder** (the DR
+  Maintainer's report of 2026-12-14, on 0.19.0). `annotate_document` drew
+  each page's `<copy>_p<N>_check.png` beside the marked copy, in the
+  working folder, where a host takes every new file for one of the user's
+  (a download card, a file saved with the conversation), a preview's
+  pictures too. Through `planlens.review` they now go in `host.scratch()`;
+  beside the copy only where the host has no working folder.
+  `plan_marks.render_checks` takes an `out_dir`.
+- **The source distribution carries `CHANGELOG.md`** (a `MANIFEST.in`): a
+  host that mirrors the sdist had no change log to read a release's note
+  in.
+
 ## 0.21.0 — 2026-12-14
 
 - **A sheet that writes a scale per view measures each view at its own

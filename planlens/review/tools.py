@@ -267,15 +267,29 @@ def _annotate_locked(handle, markups, output_path, append, remove,
                 markup_check.describe_copy(result, signer)
             except Exception:  # noqa: BLE001 - the toolkit's note stands
                 pass
-        _plan_check_images(result, out_pdf, every_page=preview)
+        _plan_check_images(result, out_pdf, every_page=preview,
+                           out_dir=_scratch(host))
     return result, out_pdf
 
 
+def _scratch(host) -> Optional[str]:
+    """The host's scratch folder, or None (no working folder, or it cannot
+    be made)."""
+    try:
+        return host.scratch()
+    except Exception:  # noqa: BLE001 - the pictures go beside the copy
+        return None
+
+
 def _plan_check_images(result: Dict[str, Any], out_pdf: str,
-                       every_page: bool = False) -> None:
+                       every_page: bool = False,
+                       out_dir: Optional[str] = None) -> None:
     """A picture of each page plan markups went on, drawn from the final
     copy (the writer drew none: it wrote a temporary file), so the agent
-    can look at what landed where (BACKLOG PL-50)."""
+    can look at what landed where (BACKLOG PL-50). The pictures go in the
+    host's scratch folder (``out_dir``), not the working folder, where a
+    host takes every new file for one of the user's (the DR Maintainer's
+    report of 2026-12-14); beside the copy only where there is none."""
     from planlens.document.plan_marks import DRAW_KINDS, render_checks
     pages = sorted({r.get("page") for r in result.get("written") or ()
                     if isinstance(r, dict)
@@ -284,7 +298,8 @@ def _plan_check_images(result: Dict[str, Any], out_pdf: str,
     if not pages:
         return
     try:
-        result["check_images"] = render_checks(out_pdf, pages)
+        result["check_images"] = render_checks(out_pdf, pages,
+                                               out_dir=out_dir)
     except Exception:  # noqa: BLE001 - the copy is written; pictures are extra
         return
     result["check_images_note"] = (

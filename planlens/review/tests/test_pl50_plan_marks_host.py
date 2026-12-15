@@ -78,8 +78,11 @@ def test_plan_marks_and_a_frame_go_through_the_host(tmp_path):
     assert final.is_file()
     (img,) = marked["check_images"]
     assert os.path.isfile(img["path"])
-    assert os.path.dirname(img["path"]) == str(tmp_path)
+    # in the host's scratch folder, not among the user's files
+    assert os.path.dirname(img["path"]) == str(tmp_path / ".scratch")
     assert "plan_marked" in os.path.basename(img["path"])
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == [
+        "plan_marked.pdf"]
     assert look.calls == 0
     symbol = next(r for r in marked["written"] if r["kind"] == "symbol")
     x0, y0, x1, y1 = symbol["bbox"]
@@ -122,3 +125,25 @@ def test_only_a_host_that_asks_is_shown_the_plan_markups(tmp_path):
         toolkit_options={"plan_marks": True}))
     (spec,) = [s for s in rtools.specs() if s["name"] == "annotate_document"]
     assert {"frames", "preview"} <= set(spec["input_schema"]["properties"])
+
+
+def test_a_preview_leaves_no_file_among_the_users(tmp_path):
+    review.configure(review.ReviewHost(
+        look=CountingLook(), working_folder=lambda: str(tmp_path),
+        toolkit_options={"plan_marks": True}))
+    att = {"plan.pdf": _plan()}
+    opened = json.loads(review.call("open_document", {"source": "plan.pdf"},
+                                    attachments=att))
+    x, y = _place(*CONTROL[0])
+    got = json.loads(review.call("annotate_document", {
+        "handle": opened["handle"], "output_path": "plan_marked.pdf",
+        "preview": True,
+        "markups": [{"kind": "symbol", "page": 0, "glyph": "circle-cross",
+                     "comment": "made-up boring", "label": "B-9",
+                     "bbox": [x - 3, y - 3, x + 3, y + 3]}]},
+        attachments=att))
+    assert got.get("preview") is True, got
+    assert got["check_images"]
+    for img in got["check_images"]:
+        assert os.path.dirname(img["path"]) == str(tmp_path / ".scratch")
+    assert [p.name for p in tmp_path.iterdir() if p.is_file()] == []

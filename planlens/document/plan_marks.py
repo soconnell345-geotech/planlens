@@ -1750,13 +1750,17 @@ def write_plan_marks(doc, plans: Sequence[Tuple[int, PlanMark]],
     return written, skipped, [f.to_dict() for f in frames.values()], pages
 
 
-def render_checks(output: str, pages: Sequence[int], max_px: int = 1600
-                  ) -> List[Dict[str, Any]]:
-    """A PNG of each marked page beside ``output`` (``<name>_p<N>_check
-    .png``), markups drawn, for a look at what landed where."""
+def render_checks(output: str, pages: Sequence[int], max_px: int = 1600,
+                  out_dir: Optional[str] = None) -> List[Dict[str, Any]]:
+    """A PNG of each marked page (``<name>_p<N>_check.png``), markups
+    drawn, for a look at what landed where: in ``out_dir`` (a host's
+    scratch folder, so the pictures are not taken for the user's files),
+    else beside ``output``."""
     import pymupdf
     out = []
     stem = os.path.splitext(output)[0]
+    if out_dir:
+        stem = os.path.join(out_dir, os.path.basename(stem))
     doc = pymupdf.open(output)
     try:
         for p in sorted(set(pages)):
