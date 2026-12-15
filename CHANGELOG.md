@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.1 — 2026-12-15
 
 - **Plan markups' check pictures go in the host's scratch folder** (the DR
   Maintainer's report of 2026-12-14, on 0.19.0). `annotate_document` drew

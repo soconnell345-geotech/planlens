@@ -709,6 +709,9 @@ Apache-2.0/MIT/BSD).
   are read in Spanish, Portuguese, French, German, Italian, Dutch, Polish
   and the Nordic languages, with short labels such as "E= 1:100". No tool
   specification moves; nothing was removed or renamed.
+- **0.21.1** — plan markups' check pictures go in the host's scratch
+  folder, not among the user's files; the source distribution carries
+  `CHANGELOG.md`. No tool specification moves.
 
 ### Hosts where OpenCV cannot load
 
