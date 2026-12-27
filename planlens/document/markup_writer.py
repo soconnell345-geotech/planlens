@@ -75,6 +75,7 @@ from planlens.document.frame import (
     to_display_bbox,
 )
 from planlens.document.model import BBox, Markup, Point
+from planlens.pymupdf_settings import annot_rect
 
 #: What each kind becomes in the PDF — and therefore what ``Markup.kind`` reads
 #: back as. A reply is a sticky note whose only difference is its ``/IRT`` link,
@@ -1247,7 +1248,7 @@ def _other_marks(page) -> List[BBox]:
     for a in page.annots():
         if a.type[0] == pymupdf.PDF_ANNOT_POPUP:
             continue
-        out.append(to_display_bbox(page, a.rect))
+        out.append(to_display_bbox(page, annot_rect(a)))
     return out
 
 
@@ -1458,7 +1459,7 @@ def _place(page, spec: MarkupSpec, anchor: _Anchor, author: str, created: str
     # rect so the icon's DISPLAYED top-left is the spot the caller named. On a
     # rotated page the unrotated top-left is a different corner, so placing it
     # by the point alone lands the icon a whole icon away.
-    w, h = probe.rect.width, probe.rect.height
+    w, h = annot_rect(probe).width, annot_rect(probe).height
     # A spot at the sheet's right or bottom edge would hang the icon off it,
     # where a viewer clips it: the icon is moved back onto the sheet.
     px0, py0, px1, py1 = _page_box(page)
@@ -1471,7 +1472,7 @@ def _place(page, spec: MarkupSpec, anchor: _Anchor, author: str, created: str
     # down, or both of the spot. So the DISPLAYED box is read back and the
     # icon moved by what it missed by, which puts its displayed top-left on
     # the spot at every rotation.
-    shown = to_display_bbox(page, probe.rect)
+    shown = to_display_bbox(page, annot_rect(probe))
     dx, dy = spot[0] - shown[0], spot[1] - shown[1]
     if abs(dx) > 0.05 or abs(dy) > 0.05:
         probe.set_rect(_rect(page, from_display_bbox(
@@ -1486,7 +1487,7 @@ def _place(page, spec: MarkupSpec, anchor: _Anchor, author: str, created: str
         # /IRT alone says "related to"; /RT /R is what makes a viewer thread it
         # as a REPLY rather than draw it as a group member.
         page.parent.xref_set_key(annot.xref, "RT", "/R")
-    _add_popup(annot, page, to_display_bbox(page, annot.rect))
+    _add_popup(annot, page, to_display_bbox(page, annot_rect(annot)))
     return annot, None
 
 
@@ -1591,7 +1592,7 @@ def write_markups(source: Union[str, bytes],
                     "index": index, "page": spec.page, "kind": spec.kind,
                     "reason": reason})
                 continue
-            shown = to_display_bbox(page, annot.rect)
+            shown = to_display_bbox(page, annot_rect(annot))
             label_box = label_reads = None
             if spec.label:
                 lines = None

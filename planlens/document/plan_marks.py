@@ -36,6 +36,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from planlens.document.frame import (from_display_bbox, from_display_point,
                                      to_display_bbox)
 from planlens.document.model import BBox, Point
+from planlens.pymupdf_settings import annot_rect
 
 #: The kinds this module writes.
 DRAW_KINDS = ("line", "arrow", "polyline", "polygon", "cloud", "symbol",
@@ -861,7 +862,7 @@ class _PageContext:
                           float(r.y1))
         import pymupdf
         self.existing: List[BBox] = [
-            to_display_bbox(page, a.rect) for a in page.annots()
+            to_display_bbox(page, annot_rect(a)) for a in page.annots()
             if a.type[0] != pymupdf.PDF_ANNOT_POPUP]
         self.symbols: List[BBox] = []
         self.labels: List[BBox] = []
@@ -1662,7 +1663,7 @@ def write_plan_marks(doc, plans: Sequence[Tuple[int, PlanMark]],
                 continue
             annot, contents = _write_measure(page, m, pts, info, who,
                                              created)
-            box = to_display_bbox(page, annot.rect)
+            box = to_display_bbox(page, annot_rect(annot))
             ctx.areas.append(box)
             row = WrittenMarkup(
                 page=m.page, kind=m.kind, anchored_by=how, bbox=box,
@@ -1685,7 +1686,7 @@ def write_plan_marks(doc, plans: Sequence[Tuple[int, PlanMark]],
                                 "leader": m.leader, "author": who})
         else:
             annot = _write_shape(page, m, pts, who, created)
-            box = to_display_bbox(page, annot.rect)
+            box = to_display_bbox(page, annot_rect(annot))
             ctx.areas.append(box)
             written.append(WrittenMarkup(
                 page=m.page, kind=m.kind, anchored_by=how, bbox=box,

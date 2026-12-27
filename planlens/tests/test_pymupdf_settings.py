@@ -137,3 +137,21 @@ def test_reads_on_parallel_threads_leave_no_setting_behind(
     assert len(reads) == 32
     assert all(r == reads[0] for r in reads)
     assert reads[0][0] == [SIEVES, LIMITS]
+
+
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_a_comments_box_is_the_whole_rect_on_every_version(rotation):
+    """PyMuPDF 2.3's annot.rect leaves out the margin (/RD) a box comment
+    stores round itself; planlens reads the whole /Rect, as before."""
+    from planlens.pymupdf_settings import annot_rect
+    doc = pymupdf.open()
+    page = doc.new_page(width=300, height=400)
+    page.set_rotation(rotation)
+    annot = page.add_rect_annot(pymupdf.Rect(100, 100, 150, 130))
+    annot.update()
+    x0, y0, x1, y1 = (float(v) for v in doc.xref_get_key(
+        annot.xref, "Rect")[1].strip("[]").split())
+    got = annot_rect(annot)
+    assert (got.x1 - got.x0, got.y1 - got.y0) == pytest.approx(
+        (x1 - x0, y1 - y0), abs=0.01)
+    assert (got.x0, got.y0) == pytest.approx((99, 99), abs=0.01)

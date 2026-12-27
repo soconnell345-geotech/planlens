@@ -23,6 +23,12 @@ its setting. :func:`find_tables` reads the ruling lines alone, passing
 without it has no layout gate either). On 1.x both change nothing, so 1.x and
 2.x read the same cells and the same boxes.
 
+* **A comment's box.** PyMuPDF 2.3 (2026-12-18) made ``annot.rect`` leave
+  out the margin a box or a cloud stores round itself (``/RD``), so a box
+  comment read a point smaller on every side, though the file and the page
+  were the same. :func:`annot_rect` gives the whole ``/Rect`` on every
+  version, as ``annot.rect`` did before (2.3 calls it ``annot.bounds``).
+
 PyMuPDF keeps these switches as process globals and does not support threads,
 while the app reads documents on parallel tool threads. So :func:`line_boxes`
 also lets ONE planlens read run at a time in the process (a nested read on the
@@ -40,7 +46,17 @@ import inspect
 import threading
 from typing import Any, Iterator, Optional
 
-__all__ = ["line_boxes", "find_tables"]
+__all__ = ["line_boxes", "find_tables", "annot_rect"]
+
+def annot_rect(annot: Any) -> Any:
+    """A comment's whole rectangle, in the frame ``annot.rect`` gives it.
+
+    ``bounds`` is read only for a comment that stores a margin: for a sticky
+    note on a turned page it is another box than ``rect`` ever was."""
+    if hasattr(annot, "bounds") and annot.rect_delta:
+        return annot.bounds
+    return annot.rect
+
 
 _lock = threading.RLock()
 _depth = 0

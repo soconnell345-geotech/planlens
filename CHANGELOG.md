@@ -16,6 +16,10 @@
 - **`draw_dxf_sheet` in `planlens.review`**, only for a host that asks
   (`toolkit_options={"draw_sheets": True}`, or its settings): no tool
   specification moves for any other host.
+- **A comment's box reads the same on PyMuPDF 2.3** (released 2026-12-18),
+  whose `annot.rect` leaves out the margin a box or a cloud stores round
+  itself: every box comment read a point smaller on each side. The marks
+  themselves were written the same.
 
 ## 0.21.1 — 2026-12-15
 

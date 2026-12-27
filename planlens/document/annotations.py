@@ -38,6 +38,7 @@ from typing import Dict, List, Optional, Tuple
 from planlens.document.frame import bbox_iou, to_display_bbox, to_display_point
 from planlens.document.model import SOURCE_CAD_HIDDEN, Markup, TextLine
 from planlens.document.scale import read_markup_measure
+from planlens.pymupdf_settings import annot_rect
 
 #: The ``/T`` (title/author) AutoCAD writes on its hidden SHX-text annotations.
 CAD_HIDDEN_TEXT_TITLE = "AutoCAD SHX Text"
@@ -177,7 +178,7 @@ def extract_annotations(page, page_index: int
             continue
         info = annot.info or {}
         author = info.get("title") or None
-        bbox = to_display_bbox(page, annot.rect)
+        bbox = to_display_bbox(page, annot_rect(annot))
 
         if author == CAD_HIDDEN_TEXT_TITLE:
             text = " ".join(_clean(info.get("content")).split())

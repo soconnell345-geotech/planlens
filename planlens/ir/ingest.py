@@ -34,6 +34,7 @@ from planlens.ir.results import (
     Arc, Circle, Dimension, DrawingIR, Leader, Line, Polyline, Region,
     TextItem,
 )
+from planlens.pymupdf_settings import annot_rect
 
 
 def _mtext_plain(raw: str) -> str:
@@ -959,7 +960,7 @@ def _add_cad_hidden_text(ir: DrawingIR, filepath, content, page: int,
             txt = " ".join((info.get("content") or "").split())
             if not txt:
                 continue
-            r = annot.rect                      # unrotated, y down
+            r = annot_rect(annot)               # unrotated, y down
             key = "".join(txt.split()).lower()
             if any(r.x0 - 2 <= x <= r.x1 + 2 and r.y0 - 2 <= y <= r.y1 + 2
                    for x, y in layer.get(key, [])):
