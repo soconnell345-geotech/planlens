@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterator, List, Optional
 
-from planlens.draw.checks import check_sheet, failed
+from planlens.draw.checks import check_picture, check_sheet, failed
 from planlens.draw.description import Drawing, DrawingError
 from planlens.draw.lettering import ensure_fonts
 from planlens.draw.sheet import SheetInfo, build_dxf
@@ -109,7 +109,7 @@ def pdf_page_bytes(doc, info: SheetInfo,
     # content holds: centring on the content's box instead would let one
     # over-long word slide the whole sheet, stamp and all, off the page.
     x0, y0 = info.origin
-    n = info.scale
+    n = info.k                  # model units to a millimetre of the sheet
     sheet_box = BoundingBox2d([(x0, y0), (x0 + n * info.sheet_width_mm,
                                           y0 + n * info.sheet_height_mm)])
     settings = layout.Settings(fit_page=False, scale=1.0 / n)
@@ -141,14 +141,22 @@ def render_sheet(drawing: Drawing, style: Optional[SheetStyle] = None, *,
     doc, info = build_dxf(drawing, style)
     data = dxf_bytes(doc)
     checks = check_sheet(data, drawing, info)
+    _refuse(checks)
+    pdf = pdf_page_bytes(doc, info, deadline)
+    png = png_bytes(pdf, png_dpi)
+    checks.append(check_picture(png, info))
+    _refuse(checks)
+    return {"dxf": data, "pdf": pdf, "png": png, "info": info,
+            "checks": checks}
+
+
+def _refuse(checks: List[Dict[str, Any]]) -> None:
+    """Raise for the checks that refuse the sheet."""
     bad = failed(checks)
     if bad:
         raise DrawingError(
             "The finished sheet failed its own checks and is not handed "
             "over: " + " ".join(f"{c['name']}: {c['detail']}." for c in bad))
-    pdf = pdf_page_bytes(doc, info, deadline)
-    return {"dxf": data, "pdf": pdf, "png": png_bytes(pdf, png_dpi),
-            "info": info, "checks": checks}
 
 
 @dataclass

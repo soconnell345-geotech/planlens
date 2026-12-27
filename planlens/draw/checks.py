@@ -24,9 +24,16 @@ name             refuses  what it holds
 ``scale_bar``    yes      the scale bar is as long as its label says
 ``inside``       yes      the object lies in the sheet's drawing area, and
                           everything inside its border
-``labels``       no       no two texts overlap, and no line of the drawing runs
-                          through a callout's or a dimension's text
-``title_block``  no       no title-block field is empty
+``labels``       no       no two texts overlap, no text is on a symbol, and no
+                          line of the drawing runs through a symbol's label, a
+                          callout's text or a dimension's number
+``legend``       yes      (a plan) the legend has a line for every kind of
+                          symbol on the plan, and no other
+``picture``      yes      the picture shows the sheet: its border is where it
+                          should be on all four sides, and the drawing area is
+                          not empty
+``title_block``  no       no title-block field is empty, and a plan names its
+                          coordinate system
 ===============  =======  =====================================================
 """
 
@@ -38,7 +45,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from planlens.draw.description import Drawing
-from planlens.draw.layers import layer_name, layer_table
 from planlens.draw.lettering import text_width
 from planlens.draw.sheet import (
     BOLD_STYLE, MARGIN, TEXT_H, SheetInfo, content_box,
@@ -107,9 +113,8 @@ def _record_problem(rec: Dict[str, Any], db, tol: float) -> str:
     if any(e is None for e in found):
         return f"a {kind} is missing from the file"
     layer = rec.get("layer")
-    if layer and any(e.dxf.layer != layer_name(layer) for e in found):
-        return (f"a {kind} is on layer {found[0].dxf.layer}, not "
-                f"{layer_name(layer)}")
+    if layer and any(e.dxf.layer != layer for e in found):
+        return f"a {kind} is on layer {found[0].dxf.layer}, not {layer}"
     if kind in ("outline", "hatch", "line", "callout"):
         if not _same_points(found[0], rec["points"], tol):
             return f"a {kind}'s points are not those given"
@@ -128,11 +133,21 @@ def _record_problem(rec: Dict[str, Any], db, tol: float) -> str:
     elif kind == "dimension":
         got = float(found[0].get_measurement())
         if abs(got - rec["measured"]) > tol:
-            return (f"a dimension measures {got:g} mm and the points are "
-                    f"{rec['measured']:g} mm apart")
+            return (f"a dimension measures {got:g} and the points are "
+                    f"{rec['measured']:g} apart")
         printed = _dimension_text(found[0])
         if _plain(rec["text"]) != printed:
             return f"a dimension prints {printed!r}, not {rec['text']!r}"
+    elif kind == "symbol":
+        name = rec["attributes"]["ID"] or "a symbol"
+        at = found[0].dxf.insert
+        if not _near((at.x, at.y), rec["at"], tol):
+            return f"{name} is not at its coordinates"
+        if found[0].dxf.name != rec["block"]:
+            return f"{name} is drawn as {found[0].dxf.name}"
+        values = {a.dxf.tag: _plain(a.dxf.text) for a in found[0].attribs}
+        if values != {k: _plain(v) for k, v in rec["attributes"].items()}:
+            return f"{name} does not carry the values given"
     elif kind == "text":
         if _plain(found[0].dxf.text) != _plain(rec["text"]):
             return f"a text reads {found[0].dxf.text!r}, not {rec['text']!r}"
@@ -146,9 +161,13 @@ def _text_box(entity) -> Box:
     w = text_width(_plain(entity.dxf.text), h,
                    bold=entity.dxf.style == BOLD_STYLE)
     name = align.name
-    x = p1.x - (w if name.endswith("RIGHT") else
-                w / 2.0 if name.endswith("CENTER") else 0.0)
-    y = p1.y - (h / 2.0 if name.startswith("MIDDLE") else 0.0)
+    along = (w if name.endswith("RIGHT") else
+             w / 2.0 if name.endswith("CENTER") else 0.0)
+    under = h / 2.0 if name.startswith("MIDDLE") else 0.0
+    if abs(float(entity.dxf.get("rotation", 0.0)) - 90.0) < 1e-6:
+        x, y = p1.x - h + under, p1.y - along       # reads up the sheet
+        return x, y, x + h, y + w
+    x, y = p1.x - along, p1.y - under
     return x, y, x + w, y + h
 
 
@@ -165,6 +184,23 @@ def _overlaps(boxes: List[Tuple[str, Box]], touch: float
             if min(ax1, bx1) - bx0 > touch and \
                     min(ay1, by1) - max(ay0, by0) > touch:
                 out.append((a, b))
+    return out
+
+
+def _on_a_symbol(boxes: List[Tuple[str, Box]], info: SheetInfo,
+                 touch: float) -> List[str]:
+    """The texts that lie on a plan's symbol."""
+    out = []
+    for rec in info.drawn:
+        if rec["kind"] != "symbol":
+            continue
+        (x, y), r = rec["at"], rec["across"] / 2.0
+        for text, (x0, y0, x1, y1) in boxes:
+            dx = x - min(max(x, x0), x1)
+            dy = y - min(max(y, y0), y1)
+            if dx * dx + dy * dy < max(r - touch, 0.0) ** 2:
+                name = rec["attributes"]["ID"] or "a symbol"
+                out.append(f"{text!r} is on the symbol of {name}")
     return out
 
 
@@ -202,7 +238,7 @@ def _crossed(box: Box, lines: np.ndarray, touch: float) -> np.ndarray:
 
 
 #: What the drawing's lines are, by the kind of thing drawn.
-LINE_WORDS = {"outline": "an outline", "line": "a line", "bar": "a bar",
+LINE_WORDS = {"outline": "an outline", "grid": "a grid cross", "line": "a line", "bar": "a bar",
               "callout": "a leader", "dimension": "a dimension line"}
 
 
@@ -213,9 +249,10 @@ def _texts_crossed(texts: List[Tuple[str, Box, Optional[int]]],
     own lines beside its number are not counted)."""
     rows, owner, words = [], [], []
     for i, rec in enumerate(info.drawn):
-        entity = db.get(rec["handles"][0])
-        if rec["kind"] in LINE_WORDS and entity is not None:
-            for seg in _segments(entity):
+        if rec["kind"] not in LINE_WORDS:
+            continue
+        for entity in (db.get(h) for h in rec["handles"]):
+            for seg in _segments(entity) if entity is not None else ():
                 rows.append(seg)
                 owner.append(i)
                 words.append(LINE_WORDS[rec["kind"]])
@@ -252,7 +289,7 @@ def check_sheet(data: bytes, drawing: Drawing, info: SheetInfo
 
     doc = ezdxf.read(io.StringIO(data.decode("utf-8", errors="replace")))
     msp = doc.modelspace()
-    n = info.scale
+    n = info.k                  # model units to a millimetre of the sheet
     tol = TOLERANCE_MM * n
 
     auditor = doc.audit()
@@ -260,8 +297,7 @@ def check_sheet(data: bytes, drawing: Drawing, info: SheetInfo
                   list(auditor.errors) + list(auditor.fixes)],
         "the file audits clean")
 
-    names = {spec[0] for spec in layer_table()}
-    off = sorted({e.dxf.layer for e in msp} - names)
+    off = sorted({e.dxf.layer for e in msp} - set(info.layer_names))
     add("layers", [f"entities on layer {name}" for name in off],
         f"{len(info.layers)} named layers")
 
@@ -299,10 +335,11 @@ def check_sheet(data: bytes, drawing: Drawing, info: SheetInfo
         entity = db.get(rec["handles"][0])
         xs = [p[0] for p in _xy(entity)] if entity is not None else []
         got = max(xs) - min(xs) if xs else 0.0
-        if abs(got - rec["length_mm"]) > tol:
-            problems.append(f"the scale bar is {got:g} mm long and its label "
-                            f"says {rec['length_mm']:g} mm")
-    add("scale_bar", problems, f"the scale bar is true at 1:{n}")
+        if abs(got - rec["length"]) > tol:
+            unit = "m" if info.view == "plan" else "mm"
+            problems.append(f"the scale bar is {got:g} {unit} long and its "
+                            f"label says {rec['length']:g} {unit}")
+    add("scale_bar", problems, f"the scale bar is true at 1:{info.scale}")
 
     x0, y0 = info.origin
     ax0, ay0, ax1, ay1 = info.area
@@ -323,22 +360,69 @@ def check_sheet(data: bytes, drawing: Drawing, info: SheetInfo
     boxes = [(_plain(e.dxf.text), _text_box(e)) for e in msp.query("TEXT")]
     boxes += [(r["text"], r["text_box"]) for r in info.drawn
               if r["kind"] == "dimension"]
-    callouts = layer_name("callouts")
+    beside = {r["layer"] for r in info.drawn if r["kind"] == "callout"}
+    beside |= set(info.label_layers)
     texts = [(_plain(e.dxf.text), _text_box(e), None)
-             for e in msp.query("TEXT") if e.dxf.layer == callouts]
+             for e in msp.query("TEXT") if e.dxf.layer in beside]
     # a slanted number's box is wider than the number, so it is left out
     texts += [(r["text"], r["text_box"], i) for i, r in enumerate(info.drawn)
               if r["kind"] == "dimension" and r["upright"]]
     add("labels", [f"{a!r} overlaps {b!r}" for a, b in
                    _overlaps(boxes, TOUCH_MM * n)]
+        + _on_a_symbol(boxes, info, TOUCH_MM * n)
         + _texts_crossed(texts, info, db, TOUCH_MM * n),
         f"{len(boxes)} texts clear of each other", refuses=False)
 
+    if drawing.symbols:
+        placed = {a.dxf.text for r in info.drawn if r["kind"] == "symbol"
+                  and db.get(r["handles"][0]) is not None
+                  for a in db.get(r["handles"][0]).attribs
+                  if a.dxf.tag == "SET"}
+        listed = [r["set"] for r in info.drawn
+                  if r["kind"] == "legend" and r["set"]]
+        add("legend", [f"{name!r} is on the plan and not in the legend"
+                       for name in sorted(placed - set(listed))]
+            + [f"{name!r} is in the legend and not on the plan"
+               for name in sorted(set(listed) - placed)],
+            f"{len(listed)} kinds of symbol, each in the legend once")
+
     block = drawing.title_block
-    empty = [f for f in TITLE_FIELDS if not getattr(block, f)]
-    add("title_block", [f"{f.replace('_', ' ')} is empty" for f in empty],
+    empty = [f.replace("_", " ") for f in TITLE_FIELDS
+             if not getattr(block, f)]
+    if drawing.view == "plan" and not drawing.coordinate_system:
+        empty.append("the coordinate system")
+    add("title_block", [f"{f} is empty" for f in empty],
         "project, drawn by and date are filled", refuses=False)
     return out
+
+
+def check_picture(png: bytes, info: SheetInfo) -> Dict[str, Any]:
+    """The one check of the picture and not of the DXF: a page drawn at the
+    wrong scale or place is blank, whatever the DXF holds."""
+    import pymupdf
+
+    pix = pymupdf.Pixmap(png)
+    ink = np.frombuffer(pix.samples, np.uint8).reshape(
+        pix.height, pix.width, pix.n)[:, :, 0] < 128
+    sx, sy = pix.width / info.sheet_width_mm, pix.height / info.sheet_height_mm
+
+    def part(x0, y0, x1, y1):           # mm from the sheet's top-left corner
+        return ink[int(y0 * sy):int(y1 * sy) + 1,
+                   int(x0 * sx):int(x1 * sx) + 1]
+
+    w, h, m = info.sheet_width_mm, info.sheet_height_mm, MARGIN
+    sides = {"left": part(m - 1, m, m + 1, h - m).any(axis=1),
+             "right": part(w - m - 1, m, w - m + 1, h - m).any(axis=1),
+             "top": part(m, m - 1, w - m, m + 1).any(axis=0),
+             "bottom": part(m, h - m - 1, w - m, h - m + 1).any(axis=0)}
+    problems = [f"the border's {name} side is not where it should be"
+                for name, row in sides.items() if row.mean() < 0.98]
+    x0, y0, x1, y1 = info.area
+    if not part(x0, h - y1, x1, h - y0).any():
+        problems.append("the drawing area is empty")
+    return {"name": "picture", "passed": not problems,
+            "detail": "; ".join(problems) or "the picture shows the sheet",
+            "refuses": True}
 
 
 def failed(checks: List[Dict[str, Any]], refusing: bool = True
@@ -349,5 +433,5 @@ def failed(checks: List[Dict[str, Any]], refusing: bool = True
             and bool(c["refuses"]) == refusing]
 
 
-__all__ = ["check_sheet", "failed", "TOLERANCE_MM", "TOUCH_MM",
+__all__ = ["check_sheet", "check_picture", "failed", "TOLERANCE_MM", "TOUCH_MM",
            "TITLE_FIELDS"]

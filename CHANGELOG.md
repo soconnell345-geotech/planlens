@@ -13,6 +13,12 @@
   GeotechStaffEngineer app's drawing layer, drawing the same sheets; the
   stamp, the sheet size and the host's title-block fields are settings
   (`SheetStyle`). DejaVu Sans is shipped for the lettering.
+- **Plans** (`"view": "plan"`): a site or layout plan in the site's own
+  metres, for a boring location plan or a pile layout. Symbols as blocks at
+  their coordinates with hidden attributes, labels placed clear of each
+  other by the code, a legend made from what is drawn, existing and new on
+  the standard's status layers, a north arrow, and a numbered coordinate
+  grid. The picture itself is now checked too, not the DXF alone.
 - **`draw_dxf_sheet` in `planlens.review`**, only for a host that asks
   (`toolkit_options={"draw_sheets": True}`, or its settings): no tool
   specification moves for any other host.

@@ -12,7 +12,7 @@ from planlens.draw import (
     draw_sheet, render_sheet,
 )
 from planlens.draw import checks as C
-from planlens.draw.layers import layer_name, layer_overrides, layer_table
+from planlens.draw.layers import Layers, layer_spec
 from planlens.draw.render import dxf_bytes
 from planlens.draw.schema import description_schema
 
@@ -105,7 +105,7 @@ def stretched_dimension(doc, info):
 def outside_the_border(doc, info):
     doc.modelspace().add_line(
         (0, 0), (info.scale * 1000.0, 0),
-        dxfattribs={"layer": layer_name("general")})
+        dxfattribs={"layer": layer_spec("general")[0]})
 
 
 @pytest.mark.parametrize("spoil, name, says", [
@@ -186,15 +186,17 @@ def test_the_layers_are_the_standards():
     assert LAYERS["dims"][0] == "G-ANNO-DIMS"
     assert LAYERS["bars"][0] == "S-REIN-RBAR"
     assert LAYERS["soil"][0] == "B-SECT-MCUT"
-    assert len(layer_table()) == len({n for n, *_ in LAYERS.values()})
+    assert set(Layers().specs) == {n for n, *_ in LAYERS.values()}
 
 
 def test_a_thing_that_shares_a_layer_says_how_it_is_drawn():
-    assert layer_overrides("border") == {}
-    assert layer_overrides("title") == {"lineweight": 25}
-    assert layer_overrides("stamp") == {"color": 1, "lineweight": 35}
-    assert layer_overrides("centre") == {"color": 8, "lineweight": 18,
-                                         "linetype": "CENTER"}
+    on = Layers().attribs
+    assert on("border") == {"layer": "G-ANNO-TTLB"}
+    assert on("title") == {"layer": "G-ANNO-TTLB", "lineweight": 25}
+    assert on("stamp") == {"layer": "G-ANNO-NOTE", "color": 1,
+                           "lineweight": 35}
+    assert on("centre") == {"layer": "S-DETL-GRPH", "color": 8,
+                            "lineweight": 18, "linetype": "CENTER"}
     doc, _ = build_dxf(Drawing.from_dict(general()))
     for entity in doc.modelspace():
         layer = doc.layers.get(entity.dxf.layer)

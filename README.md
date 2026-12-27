@@ -179,6 +179,20 @@ result = draw_sheet(
 result.dxf_path, result.pdf_path, result.checks
 ```
 
+A plan (`"view": "plan"`) takes the site's own eastings and northings in
+metres, with symbols whose labels are placed for you, a legend, a north arrow
+and a coordinate grid:
+
+```python
+draw_sheet(
+    {"view": "plan", "coordinate_system": "UTM zone 18N, NAD83", "grid": True,
+     "symbol_sets": [{"name": "Boring", "symbol": "circle-cross",
+                      "layer": "boring", "filled": True}],
+     "symbols": [{"set": "Boring", "at": [500010.0, 4300020.0],
+                  "label": "B-1", "note": "El. 100.5"}],
+     "title_block": {"title": "Boring location plan"}}, "borings")
+```
+
 The PDF and the PNG need Pillow (`pip install planlens[draw]`). In the host
 layer it is the tool `draw_dxf_sheet`, only for a host that
 asks (`ReviewHost(toolkit_options={"draw_sheets": True})`). To mark up a

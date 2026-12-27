@@ -11,8 +11,10 @@ are the code's, as are the border, the title block's layout and the scale
 bar. The stamp's words are the host's (:class:`~planlens.draw.style.
 SheetStyle`); no description removes it.
 
-Units: every coordinate and bar diameter is in MILLIMETRES at true size
-(model space). Distances that are about the sheet and not the object (a
+Units: in a section (``view="section"``, the default) every coordinate and
+bar diameter is in MILLIMETRES at true size (model space); in a plan
+(``view="plan"``) every coordinate is in the site's own METRES, easting then
+northing, north up. Distances that are about the sheet and not the object (a
 dimension line's offset, a callout's wrap width) are millimetres ON THE
 SHEET, and say so.
 
@@ -29,6 +31,12 @@ from typing import Any, Dict, List, Optional, Tuple
 #: The JSON form's schema name.
 SCHEMA = "drawing_sheet/1"
 
+#: The schema of a description that uses what plans added (``view`` and the
+#: keys only a plan has); one that does not is still ``drawing_sheet/1``.
+PLAN_SCHEMA = "drawing_sheet/2"
+
+VIEWS: Tuple[str, ...] = ("section", "plan")
+
 #: Sheet sizes, landscape, width x height in mm.
 SHEETS: Dict[str, Tuple[float, float]] = {
     "letter": (279.4, 215.9),
@@ -41,6 +49,10 @@ SHEETS: Dict[str, Tuple[float, float]] = {
 #: fits), and the ones a description may ask for.
 SCALES: Tuple[int, ...] = (1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000)
 
+#: The same for a plan.
+PLAN_SCALES: Tuple[int, ...] = (50, 100, 200, 250, 500, 1000, 1250, 2000,
+                                2500, 5000, 10000)
+
 #: Hatch patterns an outline may carry.
 HATCHES: Tuple[str, ...] = ("none", "concrete", "earth", "gravel")
 
@@ -49,6 +61,32 @@ OUTLINE_LAYERS: Tuple[str, ...] = ("concrete", "soil", "structure", "general")
 
 #: What a line may be.
 LINE_LAYERS: Tuple[str, ...] = ("general", "ground", "hidden", "centre")
+
+#: What an outline may be on a plan.
+PLAN_OUTLINE_LAYERS: Tuple[str, ...] = (
+    "building", "structure", "footing", "pile_cap", "pile", "drilled_shaft",
+    "grade_beam", "excavation", "parking", "water", "general")
+
+#: What a line may be on a plan. ``section_line`` is the line a profile or a
+#: section is taken along.
+PLAN_LINE_LAYERS: Tuple[str, ...] = (
+    "property", "setback", "fence", "curb", "road_centre", "walk",
+    "contour_major", "contour_minor", "water", "excavation", "section_line",
+    "general", "hidden", "centre")
+
+#: What a symbol set may be on a plan.
+SYMBOL_LAYERS: Tuple[str, ...] = (
+    "boring", "cone", "test_pit", "auger", "core", "percolation",
+    "inclinometer", "settlement_point", "pressure_gage", "benchmark",
+    "pile", "drilled_shaft", "general")
+
+#: The symbols: the plan markups' own (:data:`planlens.document.plan_marks.
+#: GLYPHS`), so a sheet and a marked-up plan show the same ones.
+SYMBOLS: Tuple[str, ...] = ("circle", "circle-cross", "half-filled-circle",
+                            "triangle", "square", "diamond", "star")
+
+#: Whether a thing on a plan is there already or is to be built.
+STATUSES: Tuple[str, ...] = ("existing", "new")
 
 BAR_KINDS: Tuple[str, ...] = ("path", "dots")
 DIMENSION_DIRECTIONS: Tuple[str, ...] = ("horizontal", "vertical", "aligned")
@@ -66,6 +104,11 @@ MAX_POINTS = 5000           # points in one outline, line or bar
 #: would be ten million (a review's finding).
 MAX_TOTAL_POINTS = 20000
 MAX_COORD = 1.0e7           # mm: 10 km either side of the origin
+MAX_PLAN_COORD = 2.0e7      # m: any grid's eastings and northings
+MAX_SETS = 12
+MAX_SYMBOLS = 500
+MAX_LABEL = 24
+MAX_DATA = 6                # a symbol's data fields
 MAX_TEXT = 300              # characters in one callout or note
 MAX_NOTES = 40
 MAX_TABLE_ROWS = 40
@@ -116,18 +159,21 @@ def _number(value: Any, what: str, *, low: Optional[float] = None,
     return v
 
 
-def _point(value: Any, what: str) -> Tuple[float, float]:
+def _point(value: Any, what: str, limit: float = MAX_COORD
+           ) -> Tuple[float, float]:
     if isinstance(value, dict):
         _keys(value, what, ("x", "y"), ("x", "y"))
         value = [value["x"], value["y"]]
     if not isinstance(value, (list, tuple)) or len(value) != 2:
-        raise DrawingError(f"{what}: expected a point [x, y] in mm, "
+        raise DrawingError(f"{what}: expected a point [x, y] in "
+                           f"{'mm' if limit == MAX_COORD else 'metres'}, "
                            f"got {value!r}.")
-    return (_number(value[0], f"{what} x", low=-MAX_COORD, high=MAX_COORD),
-            _number(value[1], f"{what} y", low=-MAX_COORD, high=MAX_COORD))
+    return (_number(value[0], f"{what} x", low=-limit, high=limit),
+            _number(value[1], f"{what} y", low=-limit, high=limit))
 
 
-def _points(value: Any, what: str, least: int) -> List[Tuple[float, float]]:
+def _points(value: Any, what: str, least: int, limit: float = MAX_COORD
+            ) -> List[Tuple[float, float]]:
     if not isinstance(value, (list, tuple)):
         raise DrawingError(f"{what}: expected a list of points "
                            f"[[x, y], ...] in mm, got {type(value).__name__}.")
@@ -137,7 +183,7 @@ def _points(value: Any, what: str, least: int) -> List[Tuple[float, float]]:
     if len(value) > MAX_POINTS:
         raise DrawingError(f"{what}: at most {MAX_POINTS} points, "
                            f"got {len(value)}.")
-    return [_point(p, f"{what}[{i}]") for i, p in enumerate(value)]
+    return [_point(p, f"{what}[{i}]", limit) for i, p in enumerate(value)]
 
 
 def _text(value: Any, what: str, limit: int, *, empty_ok: bool = True) -> str:
@@ -184,30 +230,53 @@ def _pt(p: Tuple[float, float]) -> List[float]:
 # the types
 # ---------------------------------------------------------------------------
 
+def _limit(view: str) -> float:
+    return MAX_PLAN_COORD if view == "plan" else MAX_COORD
+
+
+def _status(d: Dict[str, Any], what: str, view: str) -> Optional[str]:
+    """``status`` of a thing on a plan; refused in a section."""
+    value = d.get("status")
+    if value is None:
+        return None
+    if view != "plan":
+        raise DrawingError(f"{what}.status: only a plan (view \"plan\") shows "
+                           "existing and new.")
+    return _choice(value, f"{what}.status", STATUSES)
+
+
 @dataclass
 class Outline:
-    """A closed polygon (mm), with an optional hatch.
+    """A closed polygon (mm; metres on a plan), with an optional hatch.
 
     ``layer``: what it is (:data:`OUTLINE_LAYERS`); ``hatch``: one of
     :data:`HATCHES`."""
     points: List[Tuple[float, float]]
     layer: str = "general"
     hatch: str = "none"
+    status: Optional[str] = None
 
-    KEYS = ("points", "layer", "hatch")
+    KEYS = ("points", "layer", "hatch", "status")
 
     @classmethod
-    def from_dict(cls, data: Any, what: str = "outline") -> "Outline":
+    def from_dict(cls, data: Any, what: str = "outline",
+                  view: str = "section") -> "Outline":
         d = _keys(data, what, cls.KEYS, ("points",))
-        return cls(points=_points(d["points"], f"{what}.points", 3),
+        return cls(points=_points(d["points"], f"{what}.points", 3,
+                                  _limit(view)),
                    layer=_choice(d.get("layer", "general"), f"{what}.layer",
-                                 OUTLINE_LAYERS),
+                                 PLAN_OUTLINE_LAYERS if view == "plan"
+                                 else OUTLINE_LAYERS),
                    hatch=_choice(d.get("hatch", "none"), f"{what}.hatch",
-                                 HATCHES))
+                                 HATCHES),
+                   status=_status(d, what, view))
 
     def to_dict(self) -> dict:
-        return {"points": [_pt(p) for p in self.points], "layer": self.layer,
-                "hatch": self.hatch}
+        out = {"points": [_pt(p) for p in self.points], "layer": self.layer,
+               "hatch": self.hatch}
+        if self.status:
+            out["status"] = self.status
+        return out
 
 
 @dataclass
@@ -216,18 +285,26 @@ class Line:
     ("hidden" is dashed, "centre" is chain-dotted)."""
     points: List[Tuple[float, float]]
     layer: str = "general"
+    status: Optional[str] = None
 
-    KEYS = ("points", "layer")
+    KEYS = ("points", "layer", "status")
 
     @classmethod
-    def from_dict(cls, data: Any, what: str = "line") -> "Line":
+    def from_dict(cls, data: Any, what: str = "line",
+                  view: str = "section") -> "Line":
         d = _keys(data, what, cls.KEYS, ("points",))
-        return cls(points=_points(d["points"], f"{what}.points", 2),
+        return cls(points=_points(d["points"], f"{what}.points", 2,
+                                  _limit(view)),
                    layer=_choice(d.get("layer", "general"), f"{what}.layer",
-                                 LINE_LAYERS))
+                                 PLAN_LINE_LAYERS if view == "plan"
+                                 else LINE_LAYERS),
+                   status=_status(d, what, view))
 
     def to_dict(self) -> dict:
-        return {"points": [_pt(p) for p in self.points], "layer": self.layer}
+        out = {"points": [_pt(p) for p in self.points], "layer": self.layer}
+        if self.status:
+            out["status"] = self.status
+        return out
 
 
 @dataclass
@@ -295,12 +372,13 @@ class Dimension:
     KEYS = ("p1", "p2", "offset_mm", "direction", "suffix", "second_unit")
 
     @classmethod
-    def from_dict(cls, data: Any, what: str = "dimension") -> "Dimension":
+    def from_dict(cls, data: Any, what: str = "dimension",
+                  view: str = "section") -> "Dimension":
         d = _keys(data, what, cls.KEYS, ("p1", "p2"))
         direction = _choice(d.get("direction", "horizontal"),
                             f"{what}.direction", DIMENSION_DIRECTIONS)
-        p1 = _point(d["p1"], f"{what}.p1")
-        p2 = _point(d["p2"], f"{what}.p2")
+        p1 = _point(d["p1"], f"{what}.p1", _limit(view))
+        p2 = _point(d["p2"], f"{what}.p2", _limit(view))
         measured = {"horizontal": abs(p2[0] - p1[0]),
                     "vertical": abs(p2[1] - p1[1]),
                     "aligned": math.hypot(p2[0] - p1[0], p2[1] - p1[1])}
@@ -350,10 +428,11 @@ class Callout:
     KEYS = ("at", "text_at", "text", "mark", "width_mm")
 
     @classmethod
-    def from_dict(cls, data: Any, what: str = "callout") -> "Callout":
+    def from_dict(cls, data: Any, what: str = "callout",
+                  view: str = "section") -> "Callout":
         d = _keys(data, what, cls.KEYS, ("at", "text_at", "text"))
-        at = _point(d["at"], f"{what}.at")
-        text_at = _point(d["text_at"], f"{what}.text_at")
+        at = _point(d["at"], f"{what}.at", _limit(view))
+        text_at = _point(d["text_at"], f"{what}.text_at", _limit(view))
         if math.hypot(at[0] - text_at[0], at[1] - text_at[1]) < 1e-6:
             raise DrawingError(f"{what}: 'at' and 'text_at' are the same "
                                "point; the leader would have no length.")
@@ -368,6 +447,94 @@ class Callout:
         return {"at": _pt(self.at), "text_at": _pt(self.text_at),
                 "text": self.text, "mark": self.mark,
                 "width_mm": self.width_mm}
+
+
+@dataclass
+class SymbolSet:
+    """One kind of symbol on a plan, and its line in the legend.
+
+    ``name``: what the legend calls it ("Boring, 2026"). ``symbol``: one of
+    :data:`SYMBOLS`, ``filled`` or not, ``size_mm`` across ON THE SHEET.
+    ``layer``: what it marks (:data:`SYMBOL_LAYERS`)."""
+    name: str
+    symbol: str = "circle-cross"
+    layer: str = "general"
+    filled: bool = False
+    size_mm: float = 3.5
+    status: Optional[str] = None
+
+    KEYS = ("name", "symbol", "layer", "filled", "size_mm", "status")
+
+    @classmethod
+    def from_dict(cls, data: Any, what: str = "symbol_set") -> "SymbolSet":
+        d = _keys(data, what, cls.KEYS, ("name",))
+        filled = d.get("filled", False)
+        if not isinstance(filled, bool):
+            raise DrawingError(f"{what}.filled: true or false, got "
+                               f"{filled!r}.")
+        return cls(name=_text(d["name"], f"{what}.name", MAX_FIELD,
+                              empty_ok=False),
+                   symbol=_choice(d.get("symbol", "circle-cross"),
+                                  f"{what}.symbol", SYMBOLS),
+                   layer=_choice(d.get("layer", "general"), f"{what}.layer",
+                                 SYMBOL_LAYERS),
+                   filled=filled,
+                   size_mm=_number(d.get("size_mm", 3.5), f"{what}.size_mm",
+                                   low=1.5, high=12.0),
+                   status=_status(d, what, "plan"))
+
+    def to_dict(self) -> dict:
+        out = {"name": self.name, "symbol": self.symbol, "layer": self.layer,
+               "filled": self.filled, "size_mm": self.size_mm}
+        if self.status:
+            out["status"] = self.status
+        return out
+
+
+@dataclass
+class Symbol:
+    """One symbol on a plan. ``set``: its :class:`SymbolSet`'s name; ``at``:
+    [easting, northing]; ``label``: its ID, printed beside it where there is
+    room (the code finds the place); ``note``: a second line under the ID;
+    ``data``: named values kept on the symbol in the DXF and not printed."""
+    set: str
+    at: Tuple[float, float]
+    label: str = ""
+    note: str = ""
+    data: Dict[str, str] = field(default_factory=dict)
+
+    KEYS = ("set", "at", "label", "note", "data")
+
+    @classmethod
+    def from_dict(cls, data: Any, what: str = "symbol") -> "Symbol":
+        d = _keys(data, what, cls.KEYS, ("set", "at"))
+        extra = d.get("data") or {}
+        if not isinstance(extra, dict) or len(extra) > MAX_DATA:
+            raise DrawingError(f"{what}.data: at most {MAX_DATA} named "
+                               f"values, got {extra!r}.")
+        kept = {}
+        for key, value in extra.items():
+            tag = "".join(c if c.isalnum() else "_"
+                          for c in str(key).strip().upper())
+            if not tag.strip("_") or len(tag) > 24 or tag in ("ID", "SET"):
+                raise DrawingError(f"{what}.data: {key!r} cannot name a "
+                                   "value (letters and digits, at most 24, "
+                                   "not ID or SET).")
+            if isinstance(value, (int, float)) and not isinstance(value,
+                                                                  bool):
+                value = f"{value:g}"
+            kept[tag] = _text(value, f"{what}.data.{key}", MAX_FIELD)
+        return cls(set=_text(d["set"], f"{what}.set", MAX_FIELD,
+                             empty_ok=False),
+                   at=_point(d["at"], f"{what}.at", MAX_PLAN_COORD),
+                   label=_text(d.get("label", ""), f"{what}.label",
+                               MAX_LABEL),
+                   note=_text(d.get("note", ""), f"{what}.note", MAX_LABEL),
+                   data=kept)
+
+    def to_dict(self) -> dict:
+        return {"set": self.set, "at": _pt(self.at), "label": self.label,
+                "note": self.note, "data": dict(self.data)}
 
 
 @dataclass
@@ -457,7 +624,9 @@ class Sheet:
     KEYS = ("size", "scale")
 
     @classmethod
-    def from_dict(cls, data: Any, what: str = "sheet") -> "Sheet":
+    def from_dict(cls, data: Any, what: str = "sheet",
+                  view: str = "section") -> "Sheet":
+        scales = PLAN_SCALES if view == "plan" else SCALES
         d = _keys(data if data is not None else {}, what, cls.KEYS)
         size = d.get("size", "letter")
         if isinstance(size, str):
@@ -474,11 +643,11 @@ class Sheet:
                 except ValueError:
                     raise DrawingError(
                         f"{what}.scale: give N of 1:N, one of "
-                        f"{list(SCALES)}, got {scale!r}.") from None
+                        f"{list(scales)}, got {scale!r}.") from None
             if (isinstance(scale, bool) or not isinstance(scale, (int, float))
-                    or int(scale) != scale or int(scale) not in SCALES):
+                    or int(scale) != scale or int(scale) not in scales):
                 raise DrawingError(
-                    f"{what}.scale: give N of 1:N, one of {list(SCALES)} "
+                    f"{what}.scale: give N of 1:N, one of {list(scales)} "
                     f"(or leave it out and the code chooses), got {scale!r}.")
             scale = int(scale)
         return cls(size=size, scale=scale)
@@ -499,35 +668,75 @@ class Drawing:
     table: Optional[Table] = None
     title_block: TitleBlock = field(default_factory=TitleBlock)
     sheet: Sheet = field(default_factory=Sheet)
+    view: str = "section"
+    symbol_sets: List[SymbolSet] = field(default_factory=list)
+    symbols: List[Symbol] = field(default_factory=list)
+    coordinate_system: str = ""
+    grid: bool = False
 
-    KEYS = ("schema", "outlines", "lines", "bars", "dimensions", "callouts",
-            "notes", "table", "title_block", "sheet")
+    KEYS = ("schema", "view", "outlines", "lines", "bars", "dimensions",
+            "callouts", "symbol_sets", "symbols", "coordinate_system",
+            "grid", "notes", "table", "title_block", "sheet")
+    #: The keys only a plan takes.
+    PLAN_KEYS = ("symbol_sets", "symbols", "coordinate_system", "grid")
+
+    @property
+    def unit(self) -> float:
+        """The model's units in one millimetre: 1 in a section (drawn in
+        millimetres), 0.001 on a plan (metres)."""
+        return 0.001 if self.view == "plan" else 1.0
+
+    def symbol_set(self, name: str) -> SymbolSet:
+        return next(s for s in self.symbol_sets if s.name == name)
+
+    @property
+    def scales(self) -> Tuple[int, ...]:
+        return PLAN_SCALES if self.view == "plan" else SCALES
 
     @classmethod
     def from_dict(cls, data: Any) -> "Drawing":
         d = _keys(data, "drawing", cls.KEYS)
         schema = d.get("schema", SCHEMA)
-        if schema != SCHEMA:
+        if schema not in (SCHEMA, PLAN_SCHEMA):
             raise DrawingError(f"drawing.schema: this code reads "
-                               f"{SCHEMA!r}, got {schema!r}.")
+                               f"{SCHEMA!r} and {PLAN_SCHEMA!r}, got "
+                               f"{schema!r}.")
+        view = _choice(d.get("view", "section"), "drawing.view", VIEWS)
+        given = [k for k in cls.PLAN_KEYS if d.get(k)]
+        if view != "plan" and given:
+            raise DrawingError(f"drawing: {given} are a plan's; give "
+                               "\"view\": \"plan\" (coordinates in metres).")
+        if view == "plan" and d.get("bars"):
+            raise DrawingError("drawing.bars: reinforcing bars are drawn in "
+                               "a section, not on a plan.")
+        grid = d.get("grid", False)
+        if not isinstance(grid, bool):
+            raise DrawingError(f"drawing.grid: true or false, got {grid!r}.")
 
-        def many(key, kind):
-            return [kind.from_dict(item, f"{key}[{i}]") for i, item in
-                    enumerate(_list(d.get(key), f"drawing.{key}", MAX_ITEMS))]
+        def many(key, kind, *more, limit=MAX_ITEMS):
+            return [kind.from_dict(item, f"{key}[{i}]", *more)
+                    for i, item in enumerate(
+                        _list(d.get(key), f"drawing.{key}", limit))]
 
         drawing = cls(
-            outlines=many("outlines", Outline),
-            lines=many("lines", Line),
+            view=view,
+            outlines=many("outlines", Outline, view),
+            lines=many("lines", Line, view),
             bars=many("bars", Bar),
-            dimensions=many("dimensions", Dimension),
-            callouts=many("callouts", Callout),
+            dimensions=many("dimensions", Dimension, view),
+            callouts=many("callouts", Callout, view),
+            symbol_sets=many("symbol_sets", SymbolSet, limit=MAX_SETS),
+            symbols=many("symbols", Symbol, limit=MAX_SYMBOLS),
+            coordinate_system=_text(d.get("coordinate_system", ""),
+                                    "drawing.coordinate_system", 160),
+            grid=grid,
             notes=[_text(n, f"notes[{i}]", MAX_TEXT, empty_ok=False)
                    for i, n in enumerate(_list(d.get("notes"),
                                                "drawing.notes", MAX_NOTES))],
             table=(Table.from_dict(d["table"])
                    if d.get("table") is not None else None),
             title_block=TitleBlock.from_dict(d.get("title_block")),
-            sheet=Sheet.from_dict(d.get("sheet")),
+            sheet=Sheet.from_dict(d.get("sheet"), view=view),
         )
         drawing.validate()
         return drawing
@@ -549,14 +758,29 @@ class Drawing:
                 f"drawing: at most {MAX_TOTAL_POINTS} points in all "
                 f"(outlines, lines and bars, a bar seen end-on counting "
                 f"one), got {points}.")
-        if not (self.outlines or self.lines or self.bars):
+        if not (self.outlines or self.lines or self.bars or self.symbols):
             raise DrawingError("drawing: nothing to draw; give at least one "
-                               "outline, line or bar.")
+                               "outline, line, bar or (on a plan) symbol.")
+        names = [s.name for s in self.symbol_sets]
+        twice = sorted({n for n in names if names.count(n) > 1})
+        if twice:
+            raise DrawingError(f"symbol_sets: {twice} named twice; each set "
+                               "is one line of the legend.")
+        for i, symbol in enumerate(self.symbols):
+            if symbol.set not in names:
+                raise DrawingError(f"symbols[{i}].set: no symbol set is "
+                                   f"named {symbol.set!r}; the sets are "
+                                   f"{names}.")
         return self
 
     def to_dict(self) -> dict:
+        plan = {} if self.view != "plan" else {
+            "schema": PLAN_SCHEMA, "view": "plan",
+            "symbol_sets": [s.to_dict() for s in self.symbol_sets],
+            "symbols": [s.to_dict() for s in self.symbols],
+            "coordinate_system": self.coordinate_system, "grid": self.grid}
         return {
-            "schema": SCHEMA,
+            "schema": SCHEMA, **plan,
             "outlines": [o.to_dict() for o in self.outlines],
             "lines": [ln.to_dict() for ln in self.lines],
             "bars": [b.to_dict() for b in self.bars],
@@ -569,9 +793,10 @@ class Drawing:
         }
 
     def geometry_points(self) -> List[Tuple[float, float]]:
-        """Every point of the outlines, lines and bars (mm)."""
+        """Every point of the outlines, lines, bars and symbols."""
         pts: List[Tuple[float, float]] = []
         for group in (self.outlines, self.lines, self.bars):
             for item in group:
                 pts.extend(item.points)
+        pts.extend(s.at for s in self.symbols)
         return pts
