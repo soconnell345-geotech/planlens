@@ -65,4 +65,17 @@ jobs:
       - name: Run tests
         # One process, as the suite is run before a merge: nothing here has
         # been checked under parallel workers.
-        run: python -m pytest -q --tb=short --durations=15 -p no:cacheprovider
+        # The output also goes to a file, for the next step; pipefail keeps
+        # pytest's exit code the step's.
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest -q --tb=short --durations=15 -p no:cacheprovider 2>&1 | tee "$RUNNER_TEMP/pytest.log"
+
+      - name: Name the failed tests
+        # A job's log needs a signed-in reader; its annotations do not. After
+        # a failed step this prints the failed tests as error annotations:
+        # GET /repos/<owner>/<repo>/check-runs/<job id>/annotations (the job
+        # ids from /actions/runs/<run id>/jobs). See the script's first lines.
+        if: failure()
+        run: python .github/scripts/name_failed_tests.py "$RUNNER_TEMP/pytest.log"
