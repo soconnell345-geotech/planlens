@@ -105,6 +105,10 @@ mcp = ["mcp>=2,<3"]
 # reads the Microsoft compound file they are. Pure Python, BSD licence, no
 # compiled parts. A .eml needs nothing; without this a .msg says so.
 email = ["olefile>=0.46"]
+# A drawing sheet's PDF and PNG (planlens.draw, BACKLOG PL-53), and a DXF's
+# plot (planlens.dxf.plot): ezdxf's drawing add-on imports Pillow. The apps
+# have it already; without it both say so.
+draw = ["Pillow>=8"]
 
 [project.scripts]
 # `planlens-mcp` is the same entry point as `python -m planlens.mcp_server`;
@@ -114,6 +118,10 @@ planlens-mcp = "planlens.mcp_server:main"
 [tool.setuptools.packages.find]
 include = ["planlens*"]
 exclude = ["*.tests", "*.tests.*"]
+
+[tool.setuptools.package-data]
+# the drawing sheets' lettering (planlens.draw), with its licence
+"planlens.draw" = ["fonts/*.ttf", "fonts/LICENSE_DEJAVU"]
 
 [tool.pytest.ini_options]
 testpaths = ["planlens"]

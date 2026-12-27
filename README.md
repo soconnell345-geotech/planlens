@@ -160,6 +160,30 @@ with open_document("submittal.pdf") as doc:
 Deterministic geometry extraction plus confidence-scored annotation
 constructs from PDF and DXF construction drawings.
 
+## Drawing sheets (`planlens.draw`)
+
+A new sheet from a typed description, drawn by fixed code: an editable DXF
+with real dimensions, leaders and hatches on US National CAD Standard
+layers, and the same sheet as a PDF page and a PNG. No code from a
+description runs, every sheet is read back and checked before it is
+written, and the host sets the stamp (`planlens/draw/DESIGN.md`):
+
+```python
+from planlens.draw import draw_sheet
+
+result = draw_sheet(
+    {"outlines": [{"points": [[0, 0], [2000, 0], [2000, 400], [0, 400]],
+                   "layer": "concrete", "hatch": "concrete"}],
+     "dimensions": [{"p1": [0, 0], "p2": [2000, 0], "offset_mm": -8}],
+     "title_block": {"title": "Footing section"}}, "footing")
+result.dxf_path, result.pdf_path, result.checks
+```
+
+The PDF and the PNG need Pillow (`pip install planlens[draw]`). In the host
+layer it is the tool `draw_dxf_sheet`, only for a host that
+asks (`ReviewHost(toolkit_options={"draw_sheets": True})`). To mark up a
+plan that already exists, use the plan markups instead.
+
 ## Architecture
 
 Two layers, one principle — **geometry says WHERE, vision says WHAT**.

@@ -68,6 +68,34 @@ PLOT_NOTE = ("a PDF plot of the DXF's model space made here (one page, page "
              "not the drawing's")
 
 
+def timed_backend(in_time):
+    """ezdxf's PyMuPDF backend, calling ``in_time()`` before each shape it
+    writes: ``in_time`` raises when the drawing has taken too long. The PDF
+    writer is the slow part (lettering is drawn as filled shapes), so a
+    limit checked between entities alone would overrun."""
+    from ezdxf.addons.drawing.pymupdf import (PyMuPdfBackend,
+                                              PyMuPdfRenderBackend)
+
+    def timed(method):
+        def run(self, *args, **kwargs):
+            in_time()
+            return method(self, *args, **kwargs)
+        return run
+
+    render = type("BoundedRender", (PyMuPdfRenderBackend,), {
+        name: timed(getattr(PyMuPdfRenderBackend, name))
+        for name in ("draw_point", "draw_line", "draw_solid_lines",
+                     "draw_path", "draw_filled_paths",
+                     "draw_filled_polygon", "draw_image")})
+
+    class BoundedBackend(PyMuPdfBackend):
+        @staticmethod
+        def make_backend(page, settings):
+            return render(page, settings)
+
+    return BoundedBackend
+
+
 class PlotUnavailable(ValueError):
     """The plot cannot be made in this install (a package the drawing
     add-on needs is missing): nothing is wrong with the DXF."""
@@ -104,8 +132,7 @@ def dxf_to_pdf(filepath: Optional[str] = None,
         from ezdxf.addons.drawing import Frontend, RenderContext, layout
         from ezdxf.addons.drawing.config import (BackgroundPolicy,
                                                  Configuration)
-        from ezdxf.addons.drawing.pymupdf import (PyMuPdfBackend,
-                                                  PyMuPdfRenderBackend)
+        import ezdxf.addons.drawing.pymupdf  # noqa: F401 - timed_backend's
     except ImportError as exc:
         # ezdxf's drawing add-on imports Pillow, which planlens does not
         # require: say so, rather than call the file unreadable
@@ -146,24 +173,7 @@ def dxf_to_pdf(filepath: Optional[str] = None,
             in_time()
             super().draw_entity(entity, properties)
 
-    def timed(method):
-        def run(self, *args, **kwargs):
-            in_time()
-            return method(self, *args, **kwargs)
-        return run
-
-    # the PDF writer is the slow part (lettering is drawn as filled
-    # shapes): each shape it writes checks the deadline too
-    render = type("BoundedRender", (PyMuPdfRenderBackend,), {
-        name: timed(getattr(PyMuPdfRenderBackend, name))
-        for name in ("draw_point", "draw_line", "draw_solid_lines",
-                     "draw_path", "draw_filled_paths",
-                     "draw_filled_polygon", "draw_image")})
-
-    class BoundedBackend(PyMuPdfBackend):
-        @staticmethod
-        def make_backend(page, settings):
-            return render(page, settings)
+    BoundedBackend = timed_backend(in_time)
 
     if content is not None:
         doc, _auditor = recover.read(io.BytesIO(bytes(content)))

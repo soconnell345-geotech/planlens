@@ -139,6 +139,16 @@ def _asked_for_drawing_tools(host) -> bool:
                 .get("drawing_tools"))
 
 
+def _draw_sheets_option(host):
+    """What ``host`` asked for with ``toolkit_options={"draw_sheets": ...}``
+    (BACKLOG PL-53): ``True``, or its sheets' settings (:class:`planlens.
+    draw.style.SheetStyle`'s fields: stamp, sheet, title_fields); ``None``
+    for a host that did not ask, which is not offered ``draw_dxf_sheet``."""
+    value = (getattr(host, "toolkit_options", None) or {}).get("draw_sheets")
+    # {} is asked for, with the defaults; False and None are not
+    return None if value is None or value is False else value
+
+
 def _asked_for_dxf_plots(host) -> bool:
     """Whether ``host`` asked for a DXF's page tools to look at a plot of it
     (``toolkit_options={"dxf_plots": True}``; BACKLOG DR-19)."""
@@ -243,6 +253,8 @@ def _new_toolkit(folder: Optional[str]):
     # the plan tools are the toolkit's own for every toolkit; asking for
     # them is this layer's option, not the toolkit's
     kw.pop("plan_tools", None)
+    # so is drawing a sheet: this layer's own tool
+    kw.pop("draw_sheets", None)
     kw.update(resolve_source=_resolve, look=host.look)
     if host.vision_hint is not None:
         kw["vision_hint"] = host.vision_hint

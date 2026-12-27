@@ -76,15 +76,24 @@ def _drawing_tools(host) -> bool:
     return _conv._asked_for_drawing_tools(host)
 
 
+def _draw_sheets(host) -> bool:
+    """Whether ``host`` asked to draw sheets
+    (``toolkit_options={"draw_sheets": True}`` or its sheets' settings;
+    BACKLOG PL-53)."""
+    return _conv._draw_sheets_option(host) is not None
+
+
 def tool_names(host=None) -> tuple:
     """The host tools offered with ``host`` (default: the current one;
-    ``find_like`` only with a look, the sheet tools, the plan tools and the
-    drawing tools only where the host asked for them)."""
+    ``find_like`` only with a look, the sheet tools, the plan tools, the
+    drawing tools and ``draw_dxf_sheet`` only where the host asked for
+    them)."""
     host = host or _host()
     return _specs.host_tool_names(look=host.look is not None,
                                   sheet_tools=_sheet_tools(host),
                                   plan_tools=_plan_tools(host),
-                                  drawing_tools=_drawing_tools(host))
+                                  drawing_tools=_drawing_tools(host),
+                                  draw_sheets=_draw_sheets(host))
 
 
 def specs(style: str = "plain", host=None):
@@ -95,7 +104,8 @@ def specs(style: str = "plain", host=None):
                              sheet_tools=_sheet_tools(host),
                              plan_tools=_plan_tools(host),
                              drawing_tools=_drawing_tools(host),
-                             plan_marks=_plan_marks(host))
+                             plan_marks=_plan_marks(host),
+                             draw_sheets=_draw_sheets(host))
 
 
 def _json_with(raw: str, **keys: Any) -> str:
@@ -206,6 +216,8 @@ def call(name: str, arguments: Optional[Dict[str, Any]] = None,
                                      max_chars=max_chars, **a)
         if name == "find_like":
             return find_like(a, attachments)
+        if name == "draw_dxf_sheet":
+            return draw_dxf_sheet(a)
         if name == "search_document" and a.get("min_score") is not None \
                 and not a.get("fuzzy"):
             raw = _conv.dispatch_document_tool(
@@ -414,6 +426,77 @@ def annotate_document(handle: str, markups: Optional[list] = None,
             result["check"] = block
     _plan_check(result, out_pdf, list(markups or []), check, host)
     _marks.image_frame_result(result)
+    return json.dumps(host.hidden(result))
+
+
+# -- draw_dxf_sheet ----------------------------------------------------------------
+
+LOOK_AT_THE_SHEET = (
+    "LOOK at the picture before you hand the sheet over (a label on another "
+    "or on a line, a shape in the wrong place, room wasted) and say in your "
+    "answer any check that did not pass")
+
+
+def draw_dxf_sheet(arguments: Dict[str, Any]) -> str:
+    """Draw a new sheet from a description (:func:`planlens.draw.
+    draw_sheet`) into the working folder, with the host's stamp, sheet size
+    and title-block fields (BACKLOG PL-53). ``preview``: only its picture,
+    in the host's scratch folder, and its checks. A description the engine
+    refuses comes back as the reason, in its words."""
+    from planlens.draw import (DrawingError, Drawing, SheetStyle,
+                               render_sheet, write_sheet)
+    from planlens.draw.render import _free_stem
+    host = _host()
+    # a wrong setting is the host's, not the model's: its own error
+    style = SheetStyle.from_option(_conv._draw_sheets_option(host))
+    drawing = arguments.get("drawing")
+    if isinstance(drawing, str):               # a model that sent it as text
+        try:
+            drawing = json.loads(drawing)
+        except ValueError:
+            return json.dumps({
+                "error": "drawing is text that is not JSON",
+                "hint": "give drawing as an object, as the schema shows"})
+    name = str(arguments.get("output_path") or "").strip() or "drawing.dxf"
+    name = os.path.splitext(name)[0] if os.path.splitext(name)[1].lower() \
+        in (".dxf", ".pdf", ".png") else name
+    try:
+        described = Drawing.from_dict(style.applied(drawing))
+        if arguments.get("preview"):
+            made = render_sheet(described, style)
+            info = made["info"]
+            folder = _scratch(host)
+            if not folder:
+                import tempfile
+                folder = tempfile.mkdtemp(prefix="planlens_sheet_")
+            path = _free_stem(os.path.join(
+                folder, os.path.basename(name) + "_preview")) + ".png"
+            with open(path, "wb") as fh:
+                fh.write(made["png"])
+            result = {"preview": True, "png_path": path,
+                      "sheet": info.sheet, "scale": f"1:{info.scale}",
+                      "counts": dict(info.counts),
+                      "checks": [{k: c[k] for k in ("name", "passed",
+                                                    "detail")}
+                                 for c in made["checks"]],
+                      "warnings": list(info.warnings),
+                      "note": "a PREVIEW: no DXF or PDF was written. "
+                              + LOOK_AT_THE_SHEET + "; then call again "
+                              "without preview"}
+        else:
+            folder = host.folder()
+            if folder:
+                from planlens.review.host import into_working_folder
+                out = into_working_folder(name, folder)
+            else:
+                out = host.out_path(name)
+            result = write_sheet(described, out, style).to_dict()
+            result["note"] = LOOK_AT_THE_SHEET
+    except DrawingError as exc:
+        return json.dumps(host.hidden({
+            "error": str(exc),
+            "hint": "change the drawing as it says and call again; nothing "
+                    "was written"}))
     return json.dumps(host.hidden(result))
 
 
@@ -632,5 +715,6 @@ def _image_find_boxes(out: Dict[str, Any], s: float) -> None:
                     row[field] = px(row[field])
 
 
-__all__ = ["call", "tool_names", "specs", "annotate_document", "find_like",
+__all__ = ["call", "tool_names", "specs", "annotate_document",
+           "draw_dxf_sheet", "find_like",
            "MIN_SCORE_UNUSED_NOTE", "FIND_ON_IMAGE_FRAME"]

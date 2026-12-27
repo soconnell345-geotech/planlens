@@ -173,6 +173,32 @@ PLAN_TOOLS = ("plan_symbols", "plan_grid")
 #: :data:`HOST_TOOLS`.
 DRAWING_TOOLS = ("drawing_geometry",)
 
+#: Drawing a new sheet from a description (:mod:`planlens.draw`; BACKLOG
+#: PL-53): offered only to a host that asks, with ``ReviewHost(
+#: toolkit_options={"draw_sheets": True})`` or its sheets' settings
+#: (``{"stamp": ..., "sheet": ..., "title_fields": {...}}``), after every
+#: other group. Not in :data:`HOST_TOOLS`. Named apart from an app's own
+#: ``draw_sheet``.
+DRAW_SHEET_TOOLS = ("draw_dxf_sheet",)
+
+#: ``draw_dxf_sheet``'s description.
+DRAW_SHEET_DESCRIPTION = (
+    "Draw a NEW drawing sheet (a section, a detail, a layout) from a "
+    "description of what is on it: closed outlines with a hatch, lines, "
+    "reinforcing bars, dimensions, callouts, notes, one table and a title "
+    "block. Writes three files: an editable DXF with real dimensions, "
+    "leaders and hatches on standard layers, and the same sheet as a "
+    "one-page PDF and a PNG, drawn from that DXF. To mark up a plan or a "
+    "PDF that already exists, use annotate_document instead: this tool "
+    "draws a new sheet and never changes a file. Coordinates are "
+    "millimetres at true size, x to the right and y up; keep dimensions "
+    "and callouts clear of the object and of each other. The code chooses "
+    "the scale, places the border, the title block, the scale bar and the "
+    "stamp, and measures every dimension from its two points. The result's "
+    "checks compare the finished file with the description; a check that "
+    "did not pass says what to change. Use preview=true first and LOOK at "
+    "the picture, then draw the sheet.")
+
 # -- the arguments, as the app's tool functions declare them -----------------
 # (name, form, default); a name with no default is required. Forms:
 # "str", "int", "bool", "any" (no type), and "opt_int" / "opt_str" /
@@ -251,6 +277,9 @@ _ARGS: Dict[str, List[Tuple[str, str, Any]]] = {
                          ("find", "opt_list", None),
                          ("bbox", "opt_list", None),
                          ("pdf_page", "opt_int", None)],
+    "draw_dxf_sheet": [("drawing", "any", _REQUIRED),
+                       ("output_path", "str", ""),
+                       ("preview", "bool", False)],
     "find_like": [("attachment_key", "str", _REQUIRED),
                   ("page", "opt_int", None), ("bbox", "opt_list", None),
                   ("text", "str", ""), ("pages", "opt_str", None),
@@ -406,6 +435,15 @@ def _shown(name: str, plan_marks: bool = False
             return {"status": {"anyOf": [
                 {"type": "string", "enum": list(status["enum"])},
                 {"type": "null"}]}}
+    if name in DRAW_SHEET_TOOLS:
+        from planlens.draw.schema import description_schema
+        return {"drawing": description_schema(),
+                "output_path": {"type": "string", "description": (
+                    "a file name, such as footing.dxf; .pdf and .png go "
+                    "beside it, and a name already taken gets a number")},
+                "preview": {"type": "boolean", "description": (
+                    "draw the picture and run the checks only: no DXF or "
+                    "PDF is written")}}
     from_toolkit = (PLAN_SHOWN_FROM_TOOLKIT.get(name)
                     or DRAWING_SHOWN_FROM_TOOLKIT.get(name))
     if from_toolkit:
@@ -471,7 +509,9 @@ def input_schema(name: str, description: str,
             PLAN_MARK_ARGS.get(name, ()) if plan_marks else ())):
         if arg in shown:
             field = copy.deepcopy(shown[arg])
-            if "default" not in field:
+            if default is _REQUIRED:
+                required.append(arg)
+            elif "default" not in field:
                 field["default"] = default
         else:
             field = copy.deepcopy(_FORMS[form])
@@ -497,6 +537,8 @@ def tool_description(name: str, plan_marks: bool = False) -> str:
     """Host tool ``name``'s model-facing description."""
     if name == "find_like":
         return FIND_LIKE_DESCRIPTION
+    if name in DRAW_SHEET_TOOLS:
+        return DRAW_SHEET_DESCRIPTION
     spec = _toolkit_spec(name, plan_marks)
     if spec is None:
         raise KeyError(name)
@@ -505,32 +547,36 @@ def tool_description(name: str, plan_marks: bool = False) -> str:
 
 def host_tool_names(look: bool = True, sheet_tools: bool = False,
                     plan_tools: bool = False,
-                    drawing_tools: bool = False) -> Tuple[str, ...]:
+                    drawing_tools: bool = False,
+                    draw_sheets: bool = False) -> Tuple[str, ...]:
     """The host tools to offer: the document tools the installed toolkit
     publishes, the look tools only when the host gave a look, the sheet
     tools (:data:`SHEET_TOOLS`) only when the host asked for them, the
     plan tools (:data:`PLAN_TOOLS`) after them, only when the host asked
-    for those, and the drawing tools (:data:`DRAWING_TOOLS`) last, only
-    when the host asked for those."""
+    for those, the drawing tools (:data:`DRAWING_TOOLS`) only when the
+    host asked for those, and drawing a sheet (:data:`DRAW_SHEET_TOOLS`)
+    last, only when it asked for that."""
     names = DOCUMENT_TOOLS + tuple(n for n in OPTIONAL_DOCUMENT_TOOLS
                                    if _toolkit_spec(n) is not None)
     return (names + (LOOK_TOOLS if look else ())
             + (SHEET_TOOLS if sheet_tools else ())
             + (PLAN_TOOLS if plan_tools else ())
-            + (DRAWING_TOOLS if drawing_tools else ()))
+            + (DRAWING_TOOLS if drawing_tools else ())
+            + (DRAW_SHEET_TOOLS if draw_sheets else ()))
 
 
 def host_specs(style: str = "plain", look: bool = True,
                sheet_tools: bool = False,
                plan_tools: bool = False,
                drawing_tools: bool = False,
-               plan_marks: bool = False) -> List[Dict[str, Any]]:
+               plan_marks: bool = False,
+               draw_sheets: bool = False) -> List[Dict[str, Any]]:
     """The host tools' specs: ``plain`` (name / description /
     input_schema), ``anthropic`` (the same) or ``openai``
     (``type=function``)."""
     out = []
     for name in host_tool_names(look, sheet_tools, plan_tools,
-                                drawing_tools):
+                                drawing_tools, draw_sheets):
         desc = tool_description(name, plan_marks)
         schema = input_schema(name, desc, sheet_tools=sheet_tools,
                               plan_marks=plan_marks)
@@ -549,6 +595,7 @@ __all__ = ["DOCUMENT_TOOL_NOTES", "PDF_PAGES_NOTE", "PDF_PAGE_NOTE",
            "IMAGE_FIND_NOTE", "IMAGE_MARKUP_NOTE", "FIND_LIKE_DESCRIPTION",
            "DOCUMENT_TOOLS", "OPTIONAL_DOCUMENT_TOOLS", "LOOK_TOOLS",
            "HOST_TOOLS", "SHEET_TOOLS", "PLAN_TOOLS", "DRAWING_TOOLS",
+           "DRAW_SHEET_TOOLS", "DRAW_SHEET_DESCRIPTION",
            "PLAN_SHOWN_FROM_TOOLKIT", "DRAWING_SHOWN_FROM_TOOLKIT",
            "APP_MARKUP_FIELDS",
            "WITHHELD_MARKUP_FIELDS",

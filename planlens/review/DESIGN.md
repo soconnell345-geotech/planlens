@@ -123,6 +123,16 @@ Its spec follows the toolkit's as the plan tools' do
 known only through its own description: nothing calls it on its own, and
 no system prompt names it.
 
+Drawing a new sheet (`draw_dxf_sheet`; app BACKLOG PL-53, see
+`planlens/draw/DESIGN.md`) is this layer's own tool, not the toolkit's: it
+needs no open document. A host asks with `ReviewHost(toolkit_options={
+"draw_sheets": True})`, or with its sheets' settings (`stamp`, `sheet`,
+`title_fields`), and the tool is listed last (`DRAW_SHEET_TOOLS`). Its
+schema is built from the engine's own keys and limits. The files go where a
+marked copy goes, under the first free name; a preview's picture goes in the
+scratch folder. Its name is not the app's own `draw_sheet`, so a host can
+offer both.
+
 The reading options (app BACKLOG PL-09) are a host's choice too, each by
 itself: `ReviewHost(toolkit_options={"column_warning": True})`,
 `{"continued_tables": True}` and `{"captions_on_every_page": True}`, the

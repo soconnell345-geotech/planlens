@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **`planlens.draw`: a drawing sheet from a typed description** (the app's
+  BACKLOG PL-53). A description (outlines with a hatch, lines, reinforcing
+  bars, dimensions, callouts, notes, one table, a title block) is drawn by
+  fixed code as one DXF, with real DIMENSION, HATCH and LEADER entities on
+  layers named by the US National CAD Standard, and rendered from that same
+  file as a one-page vector PDF and a PNG. No code from a description runs.
+  Every sheet is read back and checked against its description before it is
+  written, under the first free name, never over a file. The engine is the
+  GeotechStaffEngineer app's drawing layer, drawing the same sheets; the
+  stamp, the sheet size and the host's title-block fields are settings
+  (`SheetStyle`). DejaVu Sans is shipped for the lettering.
+- **`draw_dxf_sheet` in `planlens.review`**, only for a host that asks
+  (`toolkit_options={"draw_sheets": True}`, or its settings): no tool
+  specification moves for any other host.
+
 ## 0.21.1 — 2026-12-15
 
 - **Plan markups' check pictures go in the host's scratch folder** (the DR
